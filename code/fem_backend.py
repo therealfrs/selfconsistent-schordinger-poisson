@@ -13,12 +13,31 @@ Implements the weak forms from the thesis without requiring legacy FEniCS
 
 from __future__ import annotations
 
+import sys
+from pathlib import Path
+
 import numpy as np
 from numpy.polynomial.legendre import leggauss
 from scipy import constants as pc
 from scipy import sparse
-from scipy.linalg import eigh
-from scipy.sparse.linalg import eigsh, spsolve
+
+if __package__:
+    from .fem_3d import Mesh3D, solve_poisson_3d, solve_schrodinger_3d
+    from .solvers_fast import (
+        AndersonMixer,
+        CachedPoissonSolver,
+        CachedSchrodingerSolver,
+    )
+else:
+    _CODE_DIR = str(Path(__file__).resolve().parent)
+    if _CODE_DIR not in sys.path:
+        sys.path.insert(0, _CODE_DIR)
+    from fem_3d import Mesh3D, solve_poisson_3d, solve_schrodinger_3d
+    from solvers_fast import (
+        AndersonMixer,
+        CachedPoissonSolver,
+        CachedSchrodingerSolver,
+    )
 
 # Physical constants in (eV, Å, V, K) units
 HB2_OVER_2M0 = float(pc.hbar ** 2 / (2.0 * pc.m_e * pc.e) * 1e20)  # eV * Å^2 (~3.809982)
@@ -43,86 +62,172 @@ def rel_l2_error(new: np.ndarray, old: np.ndarray, eps: float = 1.0e-30) -> floa
     return float(np.linalg.norm(new_arr - old_arr) / denom)
 
 
-class AndersonMixer:
-    """Anderson acceleration (DIIS) mixer with safe damped-Picard fallback."""
+def _cell_values_from_subdomains(
+    subdomains: np.ndarray,
+    table: dict[int, float] | list[float] | np.ndarray,
+) -> np.ndarray:
+    """Vectorized mapping of per-subdomain constants to per-cell array."""
+    if isinstance(table, dict):
+        n_cells = len(subdomains)
+        if n_cells == 0:
+            return np.empty(0, dtype=float)
+        if not table:
+            raise KeyError(int(subdomains[0]))
+        min_k = min(table.keys())
+        max_k = max(table.keys())
+        if min_k >= 0 and max_k <= 100_000:
+            lut = np.full(max_k + 1, np.nan, dtype=float)
+            for k, v in table.items():
+                lut[int(k)] = float(v)
+            s_min = int(subdomains.min())
+            s_max = int(subdomains.max())
+            if s_min < 0 or s_max > max_k:
+                missing = set(map(int, np.unique(subdomains))) - set(table.keys())
+                raise KeyError(next(iter(missing)))
+            out = lut[subdomains]
+            if np.isnan(out).any():
+                for sid in np.unique(subdomains):
+                    if int(sid) not in table:
+                        raise KeyError(int(sid))
+            return out
+        return np.array([table[int(sub_id)] for sub_id in subdomains], dtype=float)
+    arr = np.asarray(table, dtype=float)
+    return arr[subdomains]
 
-    def __init__(self, alpha: float = 0.1, m_max: int = 5, reg: float = 1.0e-10):
-        if not (0.0 < alpha <= 1.0):
-            raise ValueError(f"alpha must be in (0, 1], got {alpha}")
-        self.alpha = float(alpha)
-        self.m_max = int(m_max)
-        self.reg = float(reg)
-        self._x_hist: list[np.ndarray] = []
-        self._r_hist: list[np.ndarray] = []
 
-    def reset(self) -> None:
-        self._x_hist.clear()
-        self._r_hist.clear()
+class InteriorCSRAssembler:
+    """Precomputed static CSR scatter map for zero-sort interior FEM assembly."""
 
-    def mix(self, x_in: np.ndarray, f_out: np.ndarray) -> np.ndarray:
-        """Compute next iterate given current input x_in and model output f_out."""
-        x_k = np.asarray(x_in, dtype=float).ravel()
-        f_k = np.asarray(f_out, dtype=float).ravel()
-        r_k = f_k - x_k
+    def __init__(self, mesh: Mesh1D | Mesh2D, free_dofs: np.ndarray):
+        self._mesh = mesh
+        free_arr = np.asarray(free_dofs, dtype=np.int64)
+        n_free = len(free_arr)
+        self.free_dofs = free_arr
+        self.shape = (n_free, n_free)
 
-        self._x_hist.append(x_k.copy())
-        self._r_hist.append(r_k.copy())
-        if len(self._x_hist) > self.m_max + 1:
-            self._x_hist.pop(0)
-            self._r_hist.pop(0)
+        if n_free == 0:
+            self.indptr = np.zeros(1, dtype=np.int32)
+            self.indices = np.empty(0, dtype=np.int32)
+            self.nnz = 0
+            self._valid_flat_idx = np.empty(0, dtype=np.int64)
+            self._scatter_idx = np.empty(0, dtype=np.int64)
+            return
 
-        m = len(self._r_hist) - 1
-        if m == 0 or self.m_max <= 0:
-            return x_k + self.alpha * r_k
+        dof_to_free = np.full(mesh.n_dof, -1, dtype=np.int64)
+        dof_to_free[free_arr] = np.arange(n_free, dtype=np.int64)
 
-        dX = np.column_stack(
-            [self._x_hist[i + 1] - self._x_hist[i] for i in range(m)]
+        loc = dof_to_free[mesh.elem_dofs]
+        n_loc = loc.shape[1]
+        r_all = np.repeat(loc, n_loc, axis=1).ravel()
+        c_all = np.tile(loc, (1, n_loc)).ravel()
+        valid_flat_idx = np.flatnonzero((r_all >= 0) & (c_all >= 0))
+        r_val = r_all[valid_flat_idx]
+        c_val = c_all[valid_flat_idx]
+
+        pattern = sparse.coo_matrix(
+            (np.ones(len(r_val), dtype=np.int8), (r_val, c_val)),
+            shape=self.shape,
+        ).tocsr()
+        pattern.sum_duplicates()
+        pattern.sort_indices()
+
+        self.indptr = pattern.indptr
+        self.indices = pattern.indices
+        self.nnz = int(pattern.nnz)
+        self._valid_flat_idx = valid_flat_idx
+
+        row_nnz = np.diff(self.indptr)
+        csr_rows = np.repeat(np.arange(n_free, dtype=np.int64), row_nnz)
+        n_free_i64 = np.int64(n_free)
+        csr_keys = csr_rows * n_free_i64 + self.indices.astype(np.int64)
+        val_keys = r_val * n_free_i64 + c_val
+        self._scatter_idx = np.searchsorted(csr_keys, val_keys)
+
+    def _scatter(self, elem_mats: np.ndarray) -> np.ndarray:
+        if self.nnz == 0:
+            return np.empty(0, dtype=float)
+        vals = elem_mats.ravel()[self._valid_flat_idx]
+        return np.bincount(self._scatter_idx, weights=vals, minlength=self.nnz)
+
+    def assemble_stiffness_data(self, coeff: float | np.ndarray = 1.0) -> np.ndarray:
+        """Assemble interior stiffness entries into canonical CSR data order."""
+        return self._scatter(self._mesh._stiffness_elem_mats(coeff))
+
+    def assemble_mass_data(self, weight: float | np.ndarray = 1.0) -> np.ndarray:
+        """Assemble interior mass entries into canonical CSR data order."""
+        return self._scatter(self._mesh._mass_elem_mats(weight))
+
+    def assemble_potential_data(self, potential: float | np.ndarray) -> np.ndarray:
+        """Assemble interior potential entries into canonical CSR data order."""
+        return self._scatter(self._mesh._potential_elem_mats(potential))
+
+    def to_csr(self, data: np.ndarray) -> sparse.csr_matrix:
+        """Wrap assembled CSR data vector into a CSR matrix sharing static structure."""
+        arr = np.asarray(data, dtype=float)
+        if arr.shape != (self.nnz,):
+            raise ValueError(f"Expected data shape ({self.nnz},), got {arr.shape}")
+        mat = sparse.csr_matrix(
+            (arr.copy(), self.indices, self.indptr),
+            shape=self.shape,
+            copy=False,
         )
-        dR = np.column_stack(
-            [self._r_hist[i + 1] - self._r_hist[i] for i in range(m)]
-        )
-
-        gram = dR.T @ dR
-        gram_reg = gram + self.reg * (np.trace(gram) / m + 1.0e-30) * np.eye(m)
-        rhs = dR.T @ r_k
-        try:
-            gamma = np.linalg.solve(gram_reg, rhs)
-        except np.linalg.LinAlgError:
-            return x_k + self.alpha * r_k
-
-        # Guard against wild extrapolation; fall back to damped Picard if unstable.
-        if not np.all(np.isfinite(gamma)) or np.linalg.norm(gamma, ord=1) > 20.0:
-            return x_k + self.alpha * r_k
-
-        x_bar = x_k - dX @ gamma
-        r_bar = r_k - dR @ gamma
-        return x_bar + self.alpha * r_bar
+        mat.has_sorted_indices = True
+        return mat
 
 
 class Mesh1D:
     """1D interval mesh with P1 or P2 continuous Galerkin Lagrange elements."""
 
-    def __init__(self, nx: int, x0: float = 0.0, xf: float = 1.0, degree: int = 2):
+    dim: int = 1
+
+    def __init__(
+        self,
+        nx: int,
+        x0: float = 0.0,
+        xf: float = 1.0,
+        degree: int = 2,
+        xs: np.ndarray | None = None,
+    ):
         if nx < 1:
             raise ValueError(f"nx must be >= 1, got {nx}")
-        if xf <= x0:
+        if xs is None and xf <= x0:
             raise ValueError(f"xf ({xf}) must be > x0 ({x0})")
         if degree not in (1, 2):
             raise ValueError(f"degree must be 1 or 2, got {degree}")
 
         self.nx = int(nx)
         self.n_cells = self.nx
-        self.x0 = float(x0)
-        self.xf = float(xf)
         self.degree = int(degree)
 
-        self.vertices = np.linspace(self.x0, self.xf, self.nx + 1)
+        if xs is None:
+            self.x0 = float(x0)
+            self.xf = float(xf)
+            self.vertices = np.linspace(self.x0, self.xf, self.nx + 1)
+        else:
+            xs_arr = np.asarray(xs, dtype=float).copy()
+            if xs_arr.ndim != 1 or len(xs_arr) != self.nx + 1:
+                raise ValueError(
+                    f"xs must be 1D with length nx + 1 ({self.nx + 1}), got {xs_arr.shape}"
+                )
+            if np.any(np.diff(xs_arr) <= 0.0):
+                raise ValueError("xs must be strictly increasing")
+            self.vertices = xs_arr
+            self.x0 = float(xs_arr[0])
+            self.xf = float(xs_arr[-1])
+
         self.cell_lengths = np.diff(self.vertices)
         self.cell_midpoints = 0.5 * (self.vertices[:-1] + self.vertices[1:])
         self.subdomains = np.zeros(self.n_cells, dtype=np.int64)
 
         self.n_dof = self.nx * self.degree + 1
-        self.dof_coords = np.linspace(self.x0, self.xf, self.n_dof)
+        if xs is None:
+            self.dof_coords = np.linspace(self.x0, self.xf, self.n_dof)
+        elif self.degree == 1:
+            self.dof_coords = self.vertices.copy()
+        else:
+            self.dof_coords = np.empty(self.n_dof, dtype=float)
+            self.dof_coords[0::2] = self.vertices
+            self.dof_coords[1::2] = self.cell_midpoints
 
         if self.degree == 1:
             self.elem_dofs = np.column_stack(
@@ -142,6 +247,12 @@ class Mesh1D:
         self._q_xi = 0.5 * (pts + 1.0)
         self._q_w = 0.5 * wts
         self._phi, self._dphi = self._eval_ref_basis(self._q_xi)
+        self._ref_k = np.einsum("qi,qj,q->ij", self._dphi, self._dphi, self._q_w)
+        self._ref_m = np.einsum("qi,qj,q->ij", self._phi, self._phi, self._q_w)
+        self._ref_l = np.einsum("qi,q->i", self._phi, self._q_w)
+
+        self._unit_mass_cache: sparse.csr_matrix | None = None
+        self._int_weights: np.ndarray = self.assemble_load(1.0)
 
     def _eval_ref_basis(self, xi: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         if self.degree == 1:
@@ -174,12 +285,11 @@ class Mesh1D:
             self.subdomains[mask] = idx
         return self.subdomains
 
-    def cell_values_from_subdomains(self, table: dict[int, float] | list[float]) -> np.ndarray:
+    def cell_values_from_subdomains(
+        self, table: dict[int, float] | list[float] | np.ndarray
+    ) -> np.ndarray:
         """Map per-subdomain constants to per-cell array."""
-        out = np.empty(self.n_cells, dtype=float)
-        for cell_idx, sub_id in enumerate(self.subdomains):
-            out[cell_idx] = table[int(sub_id)]
-        return out
+        return _cell_values_from_subdomains(self.subdomains, table)
 
     def _to_cell_array(self, values: float | np.ndarray) -> np.ndarray:
         arr = np.asarray(values, dtype=float)
@@ -198,32 +308,24 @@ class Mesh1D:
             (data, (rows, cols)), shape=(self.n_dof, self.n_dof)
         ).tocsr()
 
-    def assemble_stiffness(self, coeff: float | np.ndarray = 1.0) -> sparse.csr_matrix:
-        """Assemble int coeff(x) u'(x) v'(x) dx."""
+    def _stiffness_elem_mats(self, coeff: float | np.ndarray = 1.0) -> np.ndarray:
         c_cell = self._to_cell_array(coeff)
-        ref_k = np.einsum("qi,qj,q->ij", self._dphi, self._dphi, self._q_w)
-        elem_mats = (c_cell / self.cell_lengths)[:, None, None] * ref_k[None, :, :]
-        return self._assemble_bilinear(elem_mats)
+        return (c_cell / self.cell_lengths)[:, None, None] * self._ref_k[None, :, :]
 
-    def assemble_mass(self, weight: float | np.ndarray = 1.0) -> sparse.csr_matrix:
-        """Assemble int weight(x) u(x) v(x) dx."""
+    def _mass_elem_mats(self, weight: float | np.ndarray = 1.0) -> np.ndarray:
         w_cell = self._to_cell_array(weight)
-        ref_m = np.einsum("qi,qj,q->ij", self._phi, self._phi, self._q_w)
-        elem_mats = (w_cell * self.cell_lengths)[:, None, None] * ref_m[None, :, :]
-        return self._assemble_bilinear(elem_mats)
+        return (w_cell * self.cell_lengths)[:, None, None] * self._ref_m[None, :, :]
 
-    def assemble_potential(self, potential: float | np.ndarray) -> sparse.csr_matrix:
-        """Assemble int V(x) u(x) v(x) dx for scalar, cellwise, or DOF-wise V."""
+    def _potential_elem_mats(self, potential: float | np.ndarray) -> np.ndarray:
         arr = np.asarray(potential, dtype=float)
         if arr.ndim == 0 or len(arr) == self.n_cells:
-            return self.assemble_mass(arr)
+            return self._mass_elem_mats(arr)
         if len(arr) != self.n_dof:
             raise ValueError(
                 f"potential must be scalar, len {self.n_cells}, or len {self.n_dof}; got {len(arr)}"
             )
-        # V_elem_q shape: (n_cells, n_q)
         V_q = arr[self.elem_dofs] @ self._phi.T
-        elem_mats = np.einsum(
+        return np.einsum(
             "eq,qi,qj,q,e->eij",
             V_q,
             self._phi,
@@ -231,7 +333,24 @@ class Mesh1D:
             self._q_w,
             self.cell_lengths,
         )
-        return self._assemble_bilinear(elem_mats)
+
+    def assemble_stiffness(self, coeff: float | np.ndarray = 1.0) -> sparse.csr_matrix:
+        """Assemble int coeff(x) u'(x) v'(x) dx."""
+        return self._assemble_bilinear(self._stiffness_elem_mats(coeff))
+
+    def assemble_mass(self, weight: float | np.ndarray = 1.0) -> sparse.csr_matrix:
+        """Assemble int weight(x) u(x) v(x) dx."""
+        return self._assemble_bilinear(self._mass_elem_mats(weight))
+
+    def unit_mass_matrix(self) -> sparse.csr_matrix:
+        """Return cached unit mass matrix assemble_mass(1.0)."""
+        if self._unit_mass_cache is None:
+            self._unit_mass_cache = self.assemble_mass(1.0)
+        return self._unit_mass_cache
+
+    def assemble_potential(self, potential: float | np.ndarray) -> sparse.csr_matrix:
+        """Assemble int V(x) u(x) v(x) dx for scalar, cellwise, or DOF-wise V."""
+        return self._assemble_bilinear(self._potential_elem_mats(potential))
 
     def assemble_load(self, rhs: float | np.ndarray) -> np.ndarray:
         """Assemble int rhs(x) v(x) dx for scalar, cellwise, or DOF-wise rhs."""
@@ -239,8 +358,7 @@ class Mesh1D:
         if arr.ndim == 0:
             arr = np.full(self.n_cells, float(arr), dtype=float)
         if len(arr) == self.n_cells:
-            ref_l = np.einsum("qi,q->i", self._phi, self._q_w)
-            elem_vecs = (arr * self.cell_lengths)[:, None] * ref_l[None, :]
+            elem_vecs = (arr * self.cell_lengths)[:, None] * self._ref_l[None, :]
         elif len(arr) == self.n_dof:
             f_q = arr[self.elem_dofs] @ self._phi.T
             elem_vecs = np.einsum(
@@ -257,11 +375,30 @@ class Mesh1D:
     def integrate(self, func_dof: np.ndarray) -> float:
         """Compute definite integral int_{x0}^{xf} f(x) dx."""
         arr = np.asarray(func_dof, dtype=float)
-        return float(np.sum(self.assemble_load(arr)))
+        return float(np.dot(self._int_weights, arr))
+
+    def make_interior_assembler(self, free_dofs: np.ndarray) -> InteriorCSRAssembler:
+        """Build static CSR scatter map for fast interior matrix assembly."""
+        return InteriorCSRAssembler(self, free_dofs)
+
+    def multigrid_spec(
+        self, free_dofs: np.ndarray
+    ) -> tuple[tuple[int, ...], tuple[str, ...]] | None:
+        """Return (grid_shape, bc_types) if free_dofs matches interior_dofs, else None."""
+        if self.n_dof <= 2:
+            return None
+        free = np.asarray(free_dofs, dtype=np.int64)
+        if free.shape == self.interior_dofs.shape and np.array_equal(
+            free, self.interior_dofs
+        ):
+            return ((self.n_dof - 2,), ("dirichlet",))
+        return None
 
 
 class Mesh2D:
     """2D P1 triangular mesh on [x0, xf] x [y0, yf] with optional y-periodicity."""
+
+    dim: int = 2
 
     def __init__(
         self,
@@ -272,6 +409,8 @@ class Mesh2D:
         y0: float = 0.0,
         yf: float = 1.0,
         periodic_y: bool = True,
+        xs: np.ndarray | None = None,
+        ys: np.ndarray | None = None,
     ):
         if nx < 1:
             raise ValueError(f"nx must be >= 1, got {nx}")
@@ -279,20 +418,46 @@ class Mesh2D:
             raise ValueError(f"ny must be >= 2 when periodic_y=True, got {ny}")
         if not periodic_y and ny < 1:
             raise ValueError(f"ny must be >= 1, got {ny}")
-        if xf <= x0 or yf <= y0:
-            raise ValueError("Domain must have xf > x0 and yf > y0")
+        if xs is None and xf <= x0:
+            raise ValueError("Domain must have xf > x0")
+        if ys is None and yf <= y0:
+            raise ValueError("Domain must have yf > y0")
 
         self.nx = int(nx)
         self.ny = int(ny)
-        self.x0 = float(x0)
-        self.xf = float(xf)
-        self.y0 = float(y0)
-        self.yf = float(yf)
         self.periodic_y = bool(periodic_y)
 
-        xs = np.linspace(self.x0, self.xf, self.nx + 1)
-        ys = np.linspace(self.y0, self.yf, self.ny + 1)
-        gx, gy = np.meshgrid(xs, ys, indexing="ij")
+        if xs is None:
+            self.x0 = float(x0)
+            self.xf = float(xf)
+            xs_arr = np.linspace(self.x0, self.xf, self.nx + 1)
+        else:
+            xs_arr = np.asarray(xs, dtype=float).copy()
+            if xs_arr.ndim != 1 or len(xs_arr) != self.nx + 1:
+                raise ValueError(
+                    f"xs must be 1D with length nx + 1 ({self.nx + 1}), got {xs_arr.shape}"
+                )
+            if np.any(np.diff(xs_arr) <= 0.0):
+                raise ValueError("xs must be strictly increasing")
+            self.x0 = float(xs_arr[0])
+            self.xf = float(xs_arr[-1])
+
+        if ys is None:
+            self.y0 = float(y0)
+            self.yf = float(yf)
+            ys_arr = np.linspace(self.y0, self.yf, self.ny + 1)
+        else:
+            ys_arr = np.asarray(ys, dtype=float).copy()
+            if ys_arr.ndim != 1 or len(ys_arr) != self.ny + 1:
+                raise ValueError(
+                    f"ys must be 1D with length ny + 1 ({self.ny + 1}), got {ys_arr.shape}"
+                )
+            if np.any(np.diff(ys_arr) <= 0.0):
+                raise ValueError("ys must be strictly increasing")
+            self.y0 = float(ys_arr[0])
+            self.yf = float(ys_arr[-1])
+
+        gx, gy = np.meshgrid(xs_arr, ys_arr, indexing="ij")
         self.vertices = np.column_stack([gx.ravel(), gy.ravel()])
 
         # Build vertex-to-DOF map
@@ -341,6 +506,9 @@ class Mesh2D:
 
         self._b = np.column_stack([yb - yc, yc - ya, ya - yb])
         self._c = np.column_stack([xc - xb, xa - xc, xb - xa])
+        self._ref_m = (
+            np.array([[2.0, 1.0, 1.0], [1.0, 2.0, 1.0], [1.0, 1.0, 2.0]]) / 12.0
+        )
 
         # Boundary / interior DOF bookkeeping
         tol = 1.0e-12 * max(1.0, self.xf - self.x0, self.yf - self.y0)
@@ -367,6 +535,9 @@ class Mesh2D:
         mask_all_int[self.all_boundary_dofs] = False
         self.all_interior_dofs = np.where(mask_all_int)[0]
 
+        self._unit_mass_cache: sparse.csr_matrix | None = None
+        self._int_weights: np.ndarray = self.assemble_load(1.0)
+
     def mark_subdomains(self, bounds: list[tuple[float, float]]) -> np.ndarray:
         """Assign integer subdomain IDs based on cell x-midpoints."""
         self.subdomains.fill(0)
@@ -376,11 +547,11 @@ class Mesh2D:
             self.subdomains[mask] = idx
         return self.subdomains
 
-    def cell_values_from_subdomains(self, table: dict[int, float] | list[float]) -> np.ndarray:
-        out = np.empty(self.n_cells, dtype=float)
-        for cell_idx, sub_id in enumerate(self.subdomains):
-            out[cell_idx] = table[int(sub_id)]
-        return out
+    def cell_values_from_subdomains(
+        self, table: dict[int, float] | list[float] | np.ndarray
+    ) -> np.ndarray:
+        """Map per-subdomain constants to per-cell array."""
+        return _cell_values_from_subdomains(self.subdomains, table)
 
     def _to_cell_array(self, values: float | np.ndarray) -> np.ndarray:
         arr = np.asarray(values, dtype=float)
@@ -397,47 +568,52 @@ class Mesh2D:
             (elem_mats.ravel(), (rows, cols)), shape=(self.n_dof, self.n_dof)
         ).tocsr()
 
-    def assemble_stiffness(self, coeff: float | np.ndarray = 1.0) -> sparse.csr_matrix:
-        """Assemble int coeff(x,y) grad(u) . grad(v) dA."""
+    def _stiffness_elem_mats(self, coeff: float | np.ndarray = 1.0) -> np.ndarray:
         c_cell = self._to_cell_array(coeff)
         scale = c_cell / (4.0 * self.cell_areas)
         bb_cc = (
             self._b[:, :, None] * self._b[:, None, :]
             + self._c[:, :, None] * self._c[:, None, :]
         )
-        elem_mats = scale[:, None, None] * bb_cc
-        return self._assemble_bilinear(elem_mats)
+        return scale[:, None, None] * bb_cc
 
-    def assemble_mass(self, weight: float | np.ndarray = 1.0) -> sparse.csr_matrix:
-        """Assemble int weight(x,y) u v dA."""
+    def _mass_elem_mats(self, weight: float | np.ndarray = 1.0) -> np.ndarray:
         w_cell = self._to_cell_array(weight)
-        ref_m = np.array([[2.0, 1.0, 1.0], [1.0, 2.0, 1.0], [1.0, 1.0, 2.0]]) / 12.0
-        elem_mats = (w_cell * self.cell_areas)[:, None, None] * ref_m[None, :, :]
-        return self._assemble_bilinear(elem_mats)
+        return (w_cell * self.cell_areas)[:, None, None] * self._ref_m[None, :, :]
 
-    def assemble_potential(self, potential: float | np.ndarray) -> sparse.csr_matrix:
-        """Assemble int V(x,y) u v dA for scalar, cellwise, or DOF-wise V."""
+    def _potential_elem_mats(self, potential: float | np.ndarray) -> np.ndarray:
         arr = np.asarray(potential, dtype=float)
         if arr.ndim == 0 or len(arr) == self.n_cells:
-            return self.assemble_mass(arr)
+            return self._mass_elem_mats(arr)
         if len(arr) != self.n_dof:
             raise ValueError(
                 f"potential must be scalar, len {self.n_cells}, or len {self.n_dof}; got {len(arr)}"
             )
-        # Exact P1 triple-product tensor T_ijk * (area / 60)
-        T = np.ones((3, 3, 3), dtype=float)
-        for i in range(3):
-            for j in range(3):
-                for k in range(3):
-                    if i == j == k:
-                        T[i, j, k] = 6.0
-                    elif i == j or i == k or j == k:
-                        T[i, j, k] = 2.0
+        # Exact P1 triple-product tensor T_ijk * (area / 60):
+        # off-diag: V_sum + v_i + v_j, diag: 2 * (V_sum + 2 * v_i)
         v_elem = arr[self.elem_dofs]  # (n_cells, 3)
-        elem_mats = (
-            np.einsum("ek,ijk->eij", v_elem, T) * (self.cell_areas / 60.0)[:, None, None]
-        )
-        return self._assemble_bilinear(elem_mats)
+        v_sum = v_elem.sum(axis=1)
+        m_v = v_sum[:, None, None] + v_elem[:, :, None] + v_elem[:, None, :]
+        m_v[:, [0, 1, 2], [0, 1, 2]] *= 2.0
+        return m_v * (self.cell_areas / 60.0)[:, None, None]
+
+    def assemble_stiffness(self, coeff: float | np.ndarray = 1.0) -> sparse.csr_matrix:
+        """Assemble int coeff(x,y) grad(u) . grad(v) dA."""
+        return self._assemble_bilinear(self._stiffness_elem_mats(coeff))
+
+    def assemble_mass(self, weight: float | np.ndarray = 1.0) -> sparse.csr_matrix:
+        """Assemble int weight(x,y) u v dA."""
+        return self._assemble_bilinear(self._mass_elem_mats(weight))
+
+    def unit_mass_matrix(self) -> sparse.csr_matrix:
+        """Return cached unit mass matrix assemble_mass(1.0)."""
+        if self._unit_mass_cache is None:
+            self._unit_mass_cache = self.assemble_mass(1.0)
+        return self._unit_mass_cache
+
+    def assemble_potential(self, potential: float | np.ndarray) -> sparse.csr_matrix:
+        """Assemble int V(x,y) u v dA for scalar, cellwise, or DOF-wise V."""
+        return self._assemble_bilinear(self._potential_elem_mats(potential))
 
     def assemble_load(self, rhs: float | np.ndarray) -> np.ndarray:
         """Assemble int rhs(x,y) v dA for scalar, cellwise, or DOF-wise rhs."""
@@ -450,102 +626,44 @@ class Mesh2D:
             np.add.at(out, self.elem_dofs, elem_vecs)
             return out
         if len(arr) == self.n_dof:
-            return self.assemble_mass(1.0) @ arr
+            return self.unit_mass_matrix() @ arr
         raise ValueError(
             f"rhs must be scalar, len {self.n_cells}, or len {self.n_dof}; got {len(arr)}"
         )
 
     def integrate(self, func_dof: np.ndarray) -> float:
         """Compute definite integral int_Omega f(x, y) dA."""
-        return float(np.sum(self.assemble_load(np.asarray(func_dof, dtype=float))))
+        arr = np.asarray(func_dof, dtype=float)
+        return float(np.dot(self._int_weights, arr))
 
+    def make_interior_assembler(self, free_dofs: np.ndarray) -> InteriorCSRAssembler:
+        """Build static CSR scatter map for fast interior matrix assembly."""
+        return InteriorCSRAssembler(self, free_dofs)
 
-def _solve_dirichlet_linear(
-    A: sparse.csr_matrix,
-    b: np.ndarray,
-    bc_dofs: np.ndarray,
-    bc_vals: np.ndarray,
-    n_dof: int,
-) -> np.ndarray:
-    """Solve A u = b with Dirichlet values u[bc_dofs] = bc_vals via lifting."""
-    mask = np.ones(n_dof, dtype=bool)
-    mask[bc_dofs] = False
-    free = np.where(mask)[0]
-
-    u = np.zeros(n_dof, dtype=float)
-    u[bc_dofs] = bc_vals
-
-    rhs_free = b[free] - A[free, :][:, bc_dofs] @ bc_vals
-    u[free] = spsolve(A[free, :][:, free], rhs_free)
-    return u
-
-
-def _solve_generalized_eigenproblem(
-    H: sparse.csr_matrix,
-    M: sparse.csr_matrix,
-    free_dofs: np.ndarray,
-    n_dof: int,
-    sigma: float,
-    n_eigs: int | None = None,
-    energy_cutoff: float | None = None,
-    min_eigs: int = 6,
-) -> tuple[np.ndarray, np.ndarray]:
-    """Solve H psi = E M psi with psi = 0 on constrained DOFs and M-normalize."""
-    H_int = H[free_dofs, :][:, free_dofs].tocsc()
-    M_int = M[free_dofs, :][:, free_dofs].tocsc()
-    n_int = len(free_dofs)
-    if n_int == 0:
-        raise ValueError("No free interior DOFs left after applying Dirichlet BCs")
-
-    if energy_cutoff is None:
-        k_req = min(n_int, n_eigs if n_eigs is not None else min_eigs)
-        if n_int <= 64 or k_req >= n_int - 1:
-            evals, evecs_int = eigh(H_int.toarray(), M_int.toarray())
-            evals = evals[:k_req]
-            evecs_int = evecs_int[:, :k_req]
-        else:
-            evals, evecs_int = eigsh(H_int, k=k_req, M=M_int, sigma=sigma, which="LM")
-            order = np.argsort(evals)
-            evals = evals[order]
-            evecs_int = evecs_int[:, order]
-    else:
-        k_req = min(n_int, max(min_eigs, n_eigs or 0))
-        while True:
-            if n_int <= 64 or k_req >= n_int - 1:
-                evals, evecs_int = eigh(H_int.toarray(), M_int.toarray())
-                break
-            evals, evecs_int = eigsh(H_int, k=k_req, M=M_int, sigma=sigma, which="LM")
-            order = np.argsort(evals)
-            evals = evals[order]
-            evecs_int = evecs_int[:, order]
-            if evals[-1] > energy_cutoff or k_req >= n_int - 1:
-                break
-            k_req = min(n_int - 1, max(k_req * 2, k_req + 4))
-
-        keep = np.where(evals <= energy_cutoff)[0]
-        if len(keep) == 0:
-            # Always keep at least the ground state so downstream steps have >= 1 mode.
-            keep = np.array([0], dtype=int)
-        elif n_eigs is not None and len(keep) < min(n_eigs, len(evals)):
-            keep = np.arange(min(n_eigs, len(evals)))
-        evals = evals[keep]
-        evecs_int = evecs_int[:, keep]
-
-    # Scatter to full DOF vectors, exact M-normalize, and fix deterministic sign
-    m_out = len(evals)
-    psi_list = np.zeros((m_out, n_dof), dtype=float)
-    for idx in range(m_out):
-        psi = np.zeros(n_dof, dtype=float)
-        psi[free_dofs] = evecs_int[:, idx]
-        norm = float(np.sqrt(psi @ (M @ psi)))
-        if norm > 0.0:
-            psi /= norm
-        max_idx = int(np.argmax(np.abs(psi)))
-        if psi[max_idx] < 0.0:
-            psi = -psi
-        psi_list[idx] = psi
-
-    return np.asarray(evals, dtype=float), psi_list
+    def multigrid_spec(
+        self, free_dofs: np.ndarray
+    ) -> tuple[tuple[int, ...], tuple[str, ...]] | None:
+        """Return (grid_shape, bc_types) if free_dofs matches a C-order subgrid."""
+        if self.nx < 2:
+            return None
+        free = np.asarray(free_dofs, dtype=np.int64)
+        if self.periodic_y:
+            if free.shape == self.x_interior_dofs.shape and np.array_equal(
+                free, self.x_interior_dofs
+            ):
+                return ((self.nx - 1, self.ny), ("dirichlet", "periodic"))
+            return None
+        if free.shape == self.all_interior_dofs.shape and np.array_equal(
+            free, self.all_interior_dofs
+        ):
+            if self.ny < 2:
+                return None
+            return ((self.nx - 1, self.ny - 1), ("dirichlet", "dirichlet"))
+        if free.shape == self.x_interior_dofs.shape and np.array_equal(
+            free, self.x_interior_dofs
+        ):
+            return ((self.nx - 1, self.ny + 1), ("dirichlet", "neumann"))
+        return None
 
 
 def solve_poisson_1d(
@@ -555,13 +673,15 @@ def solve_poisson_1d(
     phi_left: float = 0.0,
     phi_right: float = 0.0,
     prefactor: float = Q_OVER_EPS0,
+    method: str = "auto",
 ) -> np.ndarray:
     """Solve -d/dx (eps_rel dphi/dx) = prefactor * rhs with Dirichlet BCs."""
-    A = mesh.assemble_stiffness(eps_rel)
-    b = float(prefactor) * mesh.assemble_load(rhs)
     bc_dofs = np.array([mesh.left_dof, mesh.right_dof], dtype=np.int64)
     bc_vals = np.array([float(phi_left), float(phi_right)], dtype=float)
-    return _solve_dirichlet_linear(A, b, bc_dofs, bc_vals, mesh.n_dof)
+    solver = CachedPoissonSolver(
+        mesh, eps_rel, bc_dofs, prefactor=prefactor, method=method
+    )
+    return solver.solve(rhs, bc_vals)
 
 
 def solve_schrodinger_1d(
@@ -571,21 +691,12 @@ def solve_schrodinger_1d(
     n_eigs: int | None = None,
     energy_cutoff: float | None = None,
     min_eigs: int = 6,
+    method: str = "auto",
 ) -> tuple[np.ndarray, np.ndarray]:
     """Solve 1D effective-mass Schrödinger equation with psi(x0)=psi(xf)=0."""
-    H = mesh.assemble_stiffness(hb2m) + mesh.assemble_potential(potential)
-    M = mesh.assemble_mass(1.0)
-    pot_arr = np.asarray(potential, dtype=float)
-    v_min = float(np.min(pot_arr)) if pot_arr.size > 0 else 0.0
-    return _solve_generalized_eigenproblem(
-        H,
-        M,
-        mesh.interior_dofs,
-        mesh.n_dof,
-        sigma=v_min - 1.0,
-        n_eigs=n_eigs,
-        energy_cutoff=energy_cutoff,
-        min_eigs=min_eigs,
+    solver = CachedSchrodingerSolver(mesh, hb2m, mesh.interior_dofs, method=method)
+    return solver.solve(
+        potential, n_eigs=n_eigs, energy_cutoff=energy_cutoff, min_eigs=min_eigs
     )
 
 
@@ -596,10 +707,9 @@ def solve_poisson_2d(
     phi_left: float = 0.0,
     phi_right: float = 0.0,
     prefactor: float = Q_OVER_EPS0,
+    method: str = "auto",
 ) -> np.ndarray:
     """Solve -div(eps_rel grad(phi)) = prefactor * rhs with Dirichlet BCs in x."""
-    A = mesh.assemble_stiffness(eps_rel)
-    b = float(prefactor) * mesh.assemble_load(rhs)
     bc_dofs = np.concatenate([mesh.left_dofs, mesh.right_dofs])
     bc_vals = np.concatenate(
         [
@@ -607,7 +717,10 @@ def solve_poisson_2d(
             np.full(len(mesh.right_dofs), float(phi_right)),
         ]
     )
-    return _solve_dirichlet_linear(A, b, bc_dofs, bc_vals, mesh.n_dof)
+    solver = CachedPoissonSolver(
+        mesh, eps_rel, bc_dofs, prefactor=prefactor, method=method
+    )
+    return solver.solve(rhs, bc_vals)
 
 
 def solve_schrodinger_2d(
@@ -618,22 +731,13 @@ def solve_schrodinger_2d(
     energy_cutoff: float | None = None,
     min_eigs: int = 6,
     dirichlet_all_boundaries: bool = False,
+    method: str = "auto",
 ) -> tuple[np.ndarray, np.ndarray]:
     """Solve 2D effective-mass Schrödinger equation with L2-normalized modes."""
-    H = mesh.assemble_stiffness(hb2m) + mesh.assemble_potential(potential)
-    M = mesh.assemble_mass(1.0)
-    pot_arr = np.asarray(potential, dtype=float)
-    v_min = float(np.min(pot_arr)) if pot_arr.size > 0 else 0.0
     free_dofs = (
         mesh.all_interior_dofs if dirichlet_all_boundaries else mesh.x_interior_dofs
     )
-    return _solve_generalized_eigenproblem(
-        H,
-        M,
-        free_dofs,
-        mesh.n_dof,
-        sigma=v_min - 1.0,
-        n_eigs=n_eigs,
-        energy_cutoff=energy_cutoff,
-        min_eigs=min_eigs,
+    solver = CachedSchrodingerSolver(mesh, hb2m, free_dofs, method=method)
+    return solver.solve(
+        potential, n_eigs=n_eigs, energy_cutoff=energy_cutoff, min_eigs=min_eigs
     )
