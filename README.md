@@ -24,7 +24,7 @@ Originally written in 2014 for Python 2 and legacy FEniCS (`dolfin` ~1.2–1.4),
 
 ## 1. Overview & Thesis Context
 
-As semiconductor devices shrink to nanometer feature sizes, classical electrostatics alone cannot predict where electrons reside or how device bands bend. Electrons confined to narrow potential wells at material interfaces form quantized subbands—such as a **two-dimensional electron gas (2DEG)** at a $\text{GaAs}/\text{Al}_{x}\text{Ga}_{1-x}\text{As}$ heterojunction—whose spatial probability densities reshape the electrostatic potential.
+As semiconductor devices shrink to nanometer feature sizes, classical electrostatics alone cannot predict where electrons reside or how device bands bend. Electrons confined to narrow potential wells at material interfaces form quantized subbands—such as a **two-dimensional electron gas (2DEG)** at a GaAs/Al<sub>x</sub>Ga<sub>1-x</sub>As heterojunction—whose spatial probability densities reshape the electrostatic potential.
 
 While earlier work largely relied on finite-difference methods (FDM) on nonuniform grids (e.g., Tan et al., 1990), the thesis formulates both the **effective-mass Schrödinger equation** and the **electrostatic Poisson equation** in weak variational form so they can be solved using **FEM**, making arbitrary multi-layer or non-rectangular geometries straightforward to model.
 
@@ -36,7 +36,7 @@ While earlier work largely relied on finite-difference methods (FDM) on nonunifo
 ## 2. The Physical Problem
 
 ### Why Coupled Schrödinger + Poisson?
-Consider a layered semiconductor wafer built from two materials with different bandgaps: **gallium arsenide ($\text{GaAs}$)** and **aluminum gallium arsenide ($\text{Al}_{0.3}\text{Ga}_{0.7}\text{As}$)**. Because $\text{AlGaAs}$ has a wider conduction band edge than $\text{GaAs}$, placing them together creates a conduction-band offset $\Delta E_c(x) \approx 0.24\text{ eV}$ (acting as a quantum well in $\text{GaAs}$ or potential barrier in $\text{AlGaAs}$).
+Consider a layered semiconductor wafer built from two materials with different bandgaps: **gallium arsenide (GaAs)** and **aluminum gallium arsenide (Al<sub>0.3</sub>Ga<sub>0.7</sub>As)**. Because AlGaAs has a wider conduction band edge than GaAs, placing them together creates a conduction-band offset $\Delta E_c(x) \approx 0.24\text{ eV}$ (acting as a quantum well in GaAs or potential barrier in AlGaAs).
 
 When donors (concentration $N_D$) are ionized:
 1. **Electrostatics affects quantum states:** Ionized donors and free electrons create an electrostatic potential $\phi(\mathbf{r})$ via Poisson's equation, bending the conduction band $V(\mathbf{r}) = -q\phi(\mathbf{r}) + \Delta E_c(\mathbf{r})$.
@@ -49,10 +49,10 @@ Two heterostructures appear across the thesis and codebase:
 
 | Stack | Layers along $x$ (total width) | Doping $N_D$ | Where Used |
 | :--- | :--- | :--- | :--- |
-| **Symmetric $\text{AlGaAs}/\text{GaAs}/\text{AlGaAs}$ well (Thesis Fig. 3.2)** | $20\text{ nm}$ $\text{AlGaAs}$ / $10\text{ nm}$ $\text{GaAs}$ / $20\text{ nm}$ $\text{AlGaAs}$ ($50\text{ nm}$) | $2\times 10^{18}\text{ cm}^{-3}$ in $\text{GaAs}$ ($2\times 10^{12}\text{ cm}^{-2}$ sheet) | [`thesis/wafer.png`](thesis/wafer.png) |
-| **Tan et al. (1990) benchmark stack (Thesis Fig. 3.3)** | $150\text{ \AA}$ $\text{GaAs}$ / $200\text{ \AA}$ $\text{AlGaAs}$ / $50\text{ \AA}$ NID $\text{AlGaAs}$ / $5000\text{ \AA}$ NID $\text{GaAs}$ | $1\times 10^{18}\text{ cm}^{-3}$ in top two layers | [`thesis/substrate.png`](thesis/substrate.png) |
-| **Modernized 1D/2D main solvers** | $150\text{ \AA}$ $\text{GaAs}$ / $200\text{ \AA}$ $\text{AlGaAs}$ / $50\text{ \AA}$ $\text{AlGaAs}$ / $500\text{ \AA}$ $\text{GaAs}$ ($900\text{ \AA}$) | $1\times 10^{18}\text{ cm}^{-3}$ ($10^{-6}\text{ \AA}^{-3}$) in first two layers | [`code/selfcons1D/`](code/selfcons1D/), [`code/selfcons2D/`](code/selfcons2D/) |
-| **Modernized 1D verification well** | $250\text{ \AA}$ $\text{AlGaAs}$ / $80\text{ \AA}$ $\text{GaAs}$ / $250\text{ \AA}$ $\text{AlGaAs}$ ($580\text{ \AA}$) | $1\times 10^{18}\text{ cm}^{-3}$ in $\text{AlGaAs}$ barriers | [`code/code fragments/verify.py`](code/code%20fragments/verify.py) |
+| **Symmetric AlGaAs/GaAs/AlGaAs well (Thesis Fig. 3.2)** | 20 nm AlGaAs / 10 nm GaAs / 20 nm AlGaAs (50 nm) | 2×10<sup>18</sup> cm<sup>-3</sup> in GaAs (2×10<sup>12</sup> cm<sup>-2</sup> sheet) | [`thesis/wafer.png`](thesis/wafer.png) |
+| **Tan et al. (1990) benchmark stack (Thesis Fig. 3.3)** | 150 Å GaAs / 200 Å AlGaAs / 50 Å NID AlGaAs / 5000 Å NID GaAs | 1×10<sup>18</sup> cm<sup>-3</sup> in top two layers | [`thesis/substrate.png`](thesis/substrate.png) |
+| **Modernized 1D/2D main solvers** | 150 Å GaAs / 200 Å AlGaAs / 50 Å AlGaAs / 500 Å GaAs (900 Å) | 1×10<sup>18</sup> cm<sup>-3</sup> (10<sup>-6</sup> Å<sup>-3</sup>) in first two layers | [`code/selfcons1D/`](code/selfcons1D/), [`code/selfcons2D/`](code/selfcons2D/) |
+| **Modernized 1D verification well** | 250 Å AlGaAs / 80 Å GaAs / 250 Å AlGaAs (580 Å) | 1×10<sup>18</sup> cm<sup>-3</sup> in AlGaAs barriers | [`code/code fragments/verify.py`](code/code%20fragments/verify.py) |
 
 <p align="center">
   <img src="thesis/wafer.png" alt="Thesis Fig. 3.2: Symmetric AlGaAs/GaAs/AlGaAs wafer geometry" width="32%" />
@@ -69,37 +69,68 @@ Two heterostructures appear across the thesis and codebase:
 ### Governing Equations (Thesis Ch. 3.1, Eqs. 3.1–3.5)
 In physical solver units of **eV** (energy), **V** (electrostatic potential), **Å** (length), and **K** (temperature):
 
-1. **BenDaniel–Duke Effective-Mass Schrödinger Equation:**
-   $$-\frac{\hbar^2}{2}\nabla \cdot \left(\frac{1}{m^*(\mathbf{r})}\nabla \psi_k(\mathbf{r})\right) + V(\mathbf{r})\psi_k(\mathbf{r}) = E_k \psi_k(\mathbf{r})$$
-   with homogeneous Dirichlet boundary conditions $\psi_k = 0$ at the $x$-boundaries (and periodic $\psi_k(x,0) = \psi_k(x, L_y)$ in 2D) and $L^2$-normalization $\int_\Omega |\psi_k|^2\,d\Omega = 1$. Piecewise effective masses for $\text{GaAs}/\text{Al}_{0.3}\text{Ga}_{0.7}\text{As}$ are $m^*_{\text{GaAs}} = 0.063\,m_e$ and $m^*_{\text{AlGaAs}} = 0.0879\,m_e$, with $\hbar^2/(2m_e) \approx 3.809982\text{ eV}\cdot\text{\AA}^2$.
+#### 1. BenDaniel–Duke Effective-Mass Schrödinger Equation
 
-2. **Electrostatic Poisson Equation:**
-   $$\nabla \cdot \big(\varepsilon_s(\mathbf{r})\nabla\phi(\mathbf{r})\big) = -\frac{q}{\varepsilon_0}\big[N_D(\mathbf{r}) - n(\mathbf{r})\big]$$
-   where $\varepsilon_{\text{GaAs}} = 13.1$, $\varepsilon_{\text{AlGaAs}} = 12.248$ (or $12.048$ in the verification well), $q/\varepsilon_0 \approx 180.9513\text{ V}\cdot\text{\AA}$, Dirichlet BCs $\phi = 0$ at $x=0$ and $x=x_f$, and periodic BCs in $y$ in 2D.
+$$
+-\frac{\hbar^2}{2}\nabla \cdot \left(\frac{1}{m^{\ast}(\mathbf{r})}\nabla \psi_k(\mathbf{r})\right) + V(\mathbf{r})\psi_k(\mathbf{r}) = E_k \psi_k(\mathbf{r})
+$$
 
-3. **Conduction-Band Potential Energy:**
-   $$V(\mathbf{r}) = -q\phi(\mathbf{r}) + \Delta E_c(\mathbf{r})$$
-   (in eV, with $q = 1\,e$ when $\phi$ is in Volts: $V = -\phi + \Delta E_c$).
+with homogeneous Dirichlet boundary conditions $\psi_k = 0$ at the $x$-boundaries (and periodic $\psi_k(x,0) = \psi_k(x, L_y)$ in 2D) and $L^2$-normalization $\int_\Omega |\psi_k|^2\thinspace d\Omega = 1$. Piecewise effective masses for GaAs/Al<sub>0.3</sub>Ga<sub>0.7</sub>As are $m_{\text{GaAs}}^{\ast} = 0.063\thinspace m_e$ and $m_{\text{AlGaAs}}^{\ast} = 0.0879\thinspace m_e$, with $\hbar^2/(2m_e) \approx 3.809982\text{ eV}\cdot\text{Å}^2$.
 
-4. **Electron Density & Fermi–Dirac Subband Occupation:**
-   $$n(\mathbf{r}) = \sum_{k} n_k |\psi_k(\mathbf{r})|^2$$
-   - **1D confinement (2D free electron sheet, Eq. 3.5):** Integrating the constant 2D density of states $\frac{m^*}{\pi \hbar^2}$ over $[E_k, \infty)$ yields the exact closed form:
-     $$n_k = \frac{m^*}{\pi \hbar^2}\int_{E_k}^{\infty}\frac{dE}{1 + e^{(E - E_F)/(k_B T)}} = \frac{m^* k_B T}{\pi \hbar^2} \ln\!\left(1 + e^{(E_F - E_k)/(k_B T)}\right)$$
-   - **2D confinement (1D free electron wire along $z$):** Integrating the 1D DOS $\propto (E - E_k)^{-1/2}$ yields the $\mathcal{F}_{-1/2}$ Fermi–Dirac integral:
-     $$n_{k,\text{1D}} = \frac{1}{\pi}\sqrt{\frac{k_B T}{\hbar^2 / (2 m^*)}} \int_0^\infty \frac{2\,du}{1 + e^{u^2 - (E_F - E_k)/(k_B T)}}$$
+#### 2. Electrostatic Poisson Equation
+
+$$
+\nabla \cdot \big(\varepsilon_s(\mathbf{r})\nabla\phi(\mathbf{r})\big) = -\frac{q}{\varepsilon_0}\big[N_D(\mathbf{r}) - n(\mathbf{r})\big]
+$$
+
+where $\varepsilon_{\text{GaAs}} = 13.1$, $\varepsilon_{\text{AlGaAs}} = 12.248$ (or $12.048$ in the verification well), $q/\varepsilon_0 \approx 180.9513\text{ V}\cdot\text{Å}$, Dirichlet BCs $\phi = 0$ at $x=0$ and $x=x_f$, and periodic BCs in $y$ in 2D.
+
+#### 3. Conduction-Band Potential Energy
+
+$$
+V(\mathbf{r}) = -q\phi(\mathbf{r}) + \Delta E_c(\mathbf{r})
+$$
+
+(in eV, with $q = 1\thinspace e$ when $\phi$ is in Volts: $V = -\phi + \Delta E_c$).
+
+#### 4. Electron Density & Fermi–Dirac Subband Occupation
+
+$$
+n(\mathbf{r}) = \sum_{k} n_k |\psi_k(\mathbf{r})|^2
+$$
+
+**1D confinement (2D free electron sheet, Eq. 3.5):** Integrating the constant 2D density of states $\frac{m^{\ast}}{\pi \hbar^2}$ over $[E_k, \infty)$ yields the exact closed form:
+
+$$
+n_k = \frac{m^{\ast}}{\pi \hbar^2}\int_{E_k}^{\infty}\frac{dE}{1 + e^{(E - E_F)/(k_B T)}} = \frac{m^{\ast} k_B T}{\pi \hbar^2} \ln\left(1 + e^{(E_F - E_k)/(k_B T)}\right)
+$$
+
+**2D confinement (1D free electron wire along $z$):** Integrating the 1D DOS $\propto (E - E_k)^{-1/2}$ yields the $\mathcal F_{-1/2}$ Fermi–Dirac integral:
+
+$$
+n_{k,\text{1D}} = \frac{1}{\pi}\sqrt{\frac{k_B T}{\hbar^2 / (2 m^{\ast})}} \int_0^\infty \frac{2\thinspace du}{1 + e^{u^2 - (E_F - E_k)/(k_B T)}}
+$$
 
 ### Weak Variational Forms & FEM Discretization (Thesis Ch. 2 & [`code/fem_backend.py`](code/fem_backend.py))
-Multiplying by test functions $v \in \hat{V}_d$ and integrating by parts gives:
-- **Poisson weak form (Eq. 2.11):**
-  $$\int_\Omega \varepsilon_s(\mathbf{r})\nabla\phi\cdot\nabla v\,d\Omega = \frac{q}{\varepsilon_0}\int_\Omega \big[N_D(\mathbf{r}) - n(\mathbf{r})\big]v\,d\Omega$$
-- **Schrödinger weak form (Eq. 2.15):**
-  $$\int_\Omega \frac{\hbar^2}{2m^*(\mathbf{r})}\nabla\psi_k\cdot\nabla v\,d\Omega + \int_\Omega V(\mathbf{r})\psi_k v\,d\Omega = E_k \int_\Omega \psi_k v\,d\Omega$$
+Multiplying by test functions $v \in \hat V_d$ and integrating by parts gives:
+
+**Poisson weak form (Eq. 2.11):**
+
+$$
+\int_\Omega \varepsilon_s(\mathbf{r})\nabla\phi\cdot\nabla v\thinspace d\Omega = \frac{q}{\varepsilon_0}\int_\Omega \big[N_D(\mathbf{r}) - n(\mathbf{r})\big]v\thinspace d\Omega
+$$
+
+**Schrödinger weak form (Eq. 2.15):**
+
+$$
+\int_\Omega \frac{\hbar^2}{2m^{\ast}(\mathbf{r})}\nabla\psi_k\cdot\nabla v\thinspace d\Omega + \int_\Omega V(\mathbf{r})\psi_k v\thinspace d\Omega = E_k \int_\Omega \psi_k v\thinspace d\Omega
+$$
 
 [`code/fem_backend.py`](code/fem_backend.py) implements continuous Galerkin FEM in pure NumPy/SciPy:
 - **1D (`Mesh1D`):** P1/P2 Lagrange elements on $[x_0, x_f]$ assembled with 5-point Gauss–Legendre quadrature.
 - **2D (`Mesh2D`):** P1 triangular elements on $[x_0, x_f] \times [y_0, y_f]$ with exact DOF identification for periodic $y$-boundaries (or 4-wall Dirichlet BCs).
-- **Eigensolver:** Shift-invert `scipy.sparse.linalg.eigsh` around $\min(V) - 1.0$ (with `scipy.linalg.eigh` fallback on small meshes), dynamically expanding the number of computed modes to capture all states below $E_F + 20\,k_B T$, with exact mass-matrix normalization $\psi^T M \psi = 1$.
-- **Self-consistent acceleration (`AndersonMixer`):** Anderson DIIS mixing on $V(\mathbf{r})$ (default damping $\alpha = 0.1$, history $m_{\max} = 5$, safe damped-Picard fallback) until $\|V_{\text{new}} - V\|_\infty < \text{tol}$ and $\|n_{\text{new}} - n\|_2 / \|n_{\text{new}}\|_2 < \text{tol}$ ($\text{tol} = 10^{-5}$).
+- **Eigensolver:** Shift-invert `scipy.sparse.linalg.eigsh` around $\min(V) - 1.0$ (with `scipy.linalg.eigh` fallback on small meshes), dynamically expanding the number of computed modes to capture all states below $E_F + 20\thinspace k_B T$, with exact mass-matrix normalization $\psi^T M \psi = 1$.
+- **Self-consistent acceleration (`AndersonMixer`):** Anderson DIIS mixing on $V(\mathbf{r})$ (default damping $\alpha = 0.1$, history $m_{\max} = 5$, safe damped-Picard fallback) until $\lVert V_{\text{new}} - V \rVert_\infty < \text{tol}$ and $\lVert n_{\text{new}} - n \rVert_2 / \lVert n_{\text{new}} \rVert_2 < \text{tol}$ ($\text{tol} = 10^{-5}$).
 
 ---
 
@@ -204,14 +235,14 @@ Use `--help` on any Python entry point (`main.py`, `verify.py`, `schrodinger.py`
 
 ### Benchmarks & Verification
 1. **Tan et al. (1990) Comparison (Thesis Ch. 3.5):**
-   - [`thesis/substrate.png`](thesis/substrate.png) (Fig. 3.3) and [`thesis/densityofelectronsinTanetalpaper.png`](thesis/densityofelectronsinTanetalpaper.png) (Fig. 3.4) show the 1D reference structure and conduction-band / electron-density curve from Tan et al. (1990), peaking near $1.3\times 10^{17}\text{ cm}^{-3}$ around $x \approx 450\text{ \AA}$.
-   - [`thesis/electrondensitytan.png`](thesis/electrondensitytan.png) (Fig. 3.5) shows the thesis's 2D FEM electron density at $T = 4\text{ K}$ on a $900 \times 900$ mesh (peak $1.90\times 10^{17}\text{ cm}^{-3}$). As the thesis explicitly notes in Section 3.5, running a 2D model against a 1D benchmark yielded a qualitative order-of-magnitude/shape match rather than an exact 1D reproduction.
+   - [`thesis/substrate.png`](thesis/substrate.png) (Fig. 3.3) and [`thesis/densityofelectronsinTanetalpaper.png`](thesis/densityofelectronsinTanetalpaper.png) (Fig. 3.4) show the 1D reference structure and conduction-band / electron-density curve from Tan et al. (1990), peaking near 1.3×10<sup>17</sup> cm<sup>-3</sup> around $x \approx 450$ Å.
+   - [`thesis/electrondensitytan.png`](thesis/electrondensitytan.png) (Fig. 3.5) shows the thesis's 2D FEM electron density at $T = 4\text{ K}$ on a $900 \times 900$ mesh (peak 1.90×10<sup>17</sup> cm<sup>-3</sup>). As the thesis explicitly notes in Section 3.5, running a 2D model against a 1D benchmark yielded a qualitative order-of-magnitude/shape match rather than an exact 1D reproduction.
 2. **BenDaniel–Duke Analytical Check & 1D Verification ([`code/code fragments/verify.py`](code/code%20fragments/verify.py)):**
    - Note on **"Zeldovich verification"**: *No "Zeldovich" verification exists anywhere in this repository* (0 matches across [`thesis/feras master's thesis.pdf`](thesis/feras%20master's%20thesis.pdf), [`thesis/thesis0.pdf`](thesis/thesis0.pdf), [`thesis/thesis.tex~`](thesis/thesis.tex~), [`thesis/codemanual.tex~`](thesis/codemanual.tex~), the `.nb` notebooks, Python files, or git history). The actual verification code in the repo is the 1D prototype [`code/code fragments/verify.py`](code/code%20fragments/verify.py) (+ `vpoisson.py`, `vschrodinger.py`, `velectronDensity.py`, `meshCreator2.py`), alongside the Tan et al. comparison in Thesis Ch. 3.5.
-   - In the modernized [`verify.py`](code/code%20fragments/verify.py), at $V_{\text{Hartree}} = 0$ on the symmetric $250/80/250\text{ \AA}$ well ($\Delta E_c = 0.23\text{ eV}$), FEM eigenvalues match the exact BenDaniel–Duke transcendental roots ($E_0 = 0.042400\text{ eV}$, $E_1 = 0.162205\text{ eV}$) to `< 1.4e-8 eV`, and the self-consistent 1D loop converges to `< 1e-5` in 14 iterations.
+   - In the modernized [`verify.py`](code/code%20fragments/verify.py), at $V_{\text{Hartree}} = 0$ on the symmetric 250/80/250 Å well ($\Delta E_c = 0.23\text{ eV}$), FEM eigenvalues match the exact BenDaniel–Duke transcendental roots ($E_0 = 0.042400\text{ eV}$, $E_1 = 0.162205\text{ eV}$) to `< 1.4e-8 eV`, and the self-consistent 1D loop converges to `< 1e-5` in 14 iterations.
 3. **2D Infinite Square Well ([`schrodinger.py`](schrodinger.py)) & 1D/2D Solvers:**
    - Root [`schrodinger.py`](schrodinger.py) matches analytical unit-square eigenvalues $\pi^2(n_x^2 + n_y^2)$ (`19.770` vs `19.739` on a $40\times 40$ P1 mesh).
-   - Modernized [`code/selfcons1D/main.py`](code/selfcons1D/main.py) and [`code/selfcons2D/main.py`](code/selfcons2D/main.py) converge to `< 1e-5` at $E_F = 0.1\text{ eV}, T = 4\text{ K}$ in 27 and 23 iterations respectively, exhibiting 2DEG localization at the $\text{GaAs}/\text{AlGaAs}$ heterointerface.
+   - Modernized [`code/selfcons1D/main.py`](code/selfcons1D/main.py) and [`code/selfcons2D/main.py`](code/selfcons2D/main.py) converge to `< 1e-5` at $E_F = 0.1\text{ eV}, T = 4\text{ K}$ in 27 and 23 iterations respectively, exhibiting 2DEG localization at the GaAs/AlGaAs heterointerface.
 4. **Thesis Ch. 4 Figures:**
    - [`thesis/vnt1.pdf`](thesis/vnt1.pdf) / [`thesis/fermi5c.png`](thesis/fermi5c.png) (Fig. 4.1; draft splits [`fermi5.png`](thesis/fermi5.png), [`time5.png`](thesis/time5.png)): $E_F \in [10^4, 4\times 10^4]$ sweep (failed to converge in 25 iterations).
    - [`thesis/vnt2.pdf`](thesis/vnt2.pdf) / [`thesis/fermi4c.png`](thesis/fermi4c.png) (Fig. 4.2): $E_F \in [1000, 4000]$ sweep ($E_F \le 2000$ converged in 4 iterations).
@@ -222,18 +253,18 @@ Use `--help` on any Python entry point (`main.py`, `verify.py`, `schrodinger.py`
 The original 2014 Python 2 / legacy `dolfin` (~1.2–1.4) implementation suffered from several critical runtime, API, and physics bugs that are now resolved in the modernized solvers:
 - **Runtime & API:** Python 2 `print` statements, `time.clock()` (removed in Python 3.8), removed `scipy.inf`/`scipy.sqrt`, unclosed `out.txt`, and deprecated `dolfin` 1.2 APIs (`CellFunction`, `FacetFunction`, `Measure("dx")[domains]`, `Expression` without `degree`, `.vector().array()`, blocking `plot(..., interactive=True)`) replaced by Python 3 and [`code/fem_backend.py`](code/fem_backend.py).
 - **Physical constants & units:** `poisson.py` used the speed of light `pc.c` instead of `pc.e` for electron charge $q$, inverted/unit-mismatched $\varepsilon_0$ (`1` in 1D vs `1/8.854e-22` in 2D), differed in doping scaling by $10^6$ between 1D and 2D, and multiplied $\phi$ by `1.602e-19` in `main.py` (`V = -q*phi` when $\phi$ was already in Volts and $V$ in eV).
-- **Band offset & geometry:** `meshCreator.py` computed `(1-0.3)*1.4 + 0.3*2.7 = 1.79 eV` (the $\text{Al}_{0.3}\text{Ga}_{0.7}\text{As}$ bandgap, not the $\sim 0.24\text{ eV}$ conduction band offset) and placed `0.0` in $\text{AlGaAs}$ vs `1.79` in $\text{GaAs}$ (inverted well); 1D `IntervalMesh(nx, 1, xf)` started at `x=1` instead of `0`; 2D `PeriodicBoundary.map` had a `-DOLFIN_EPS` offset; and `selfcons2D/poisson.py` pinned an interior substrate interface to `1.4 V`.
-- **Schrödinger & Fermi–Dirac density:** `schrodinger.py` assembled matrices without applying Dirichlet BCs, omitted $L^2$-normalization of $\psi_k$, had an off-by-one `while` loop with hardcoded cutoff `1.8`, and ran a full dense `lapack` eigensolve; `electronDensity.py` omitted $m^*/m_e = 0.063$ in the DOS prefactor and truncated the Fermi–Dirac integral upper bound to `[ek, 2*ek + fermiEnergy]`.
+- **Band offset & geometry:** `meshCreator.py` computed `(1-0.3)*1.4 + 0.3*2.7 = 1.79 eV` (the Al<sub>0.3</sub>Ga<sub>0.7</sub>As bandgap, not the $\sim 0.24\text{ eV}$ conduction band offset) and placed `0.0` in AlGaAs vs `1.79` in GaAs (inverted well); 1D `IntervalMesh(nx, 1, xf)` started at `x=1` instead of `0`; 2D `PeriodicBoundary.map` had a `-DOLFIN_EPS` offset; and `selfcons2D/poisson.py` pinned an interior substrate interface to `1.4 V`.
+- **Schrödinger & Fermi–Dirac density:** `schrodinger.py` assembled matrices without applying Dirichlet BCs, omitted $L^2$-normalization of $\psi_k$, had an off-by-one `while` loop with hardcoded cutoff `1.8`, and ran a full dense `lapack` eigensolve; `electronDensity.py` omitted $m^{\ast}/m_e = 0.063$ in the DOS prefactor and truncated the Fermi–Dirac integral upper bound to `[ek, 2*ek + fermiEnergy]`.
 - **Convergence & mixing:** `main.py` checked the *signed mean* `abs(sum(new - old)/N)` (allowing positive and negative errors to cancel) with `10e-5` (`1e-4`), and ran undamped Picard iteration ($\alpha = 1.0$).
-- **1D verification (`verify.py`/`v*.py`/`meshCreator2.py`):** Fixed Python 2 integer division collapsing layer bounds (`250/580 == 0`) and `nk_factor` (`1/2/... == 0`), missing right-endpoint Dirichlet BC, missing $\hbar^2/(2m^*)$ and $1/L^2$ scaling, missing $k_B T$ in the Fermi–Dirac exponent, missing $q/\varepsilon_0$ and $N_D$ in `vpoisson.py`, uniform `0.23 MeV` band offset in `verify.py`, and missing $1/\sqrt{L}$ normalization.
+- **1D verification (`verify.py`/`v*.py`/`meshCreator2.py`):** Fixed Python 2 integer division collapsing layer bounds (`250/580 == 0`) and `nk_factor` (`1/2/... == 0`), missing right-endpoint Dirichlet BC, missing $\hbar^2/(2m^{\ast})$ and $1/L^2$ scaling, missing $k_B T$ in the Fermi–Dirac exponent, missing $q/\varepsilon_0$ and $N_D$ in `vpoisson.py`, uniform `0.23 MeV` band offset in `verify.py`, and missing $1/\sqrt{L}$ normalization.
 
 ### Preserved Historical Errata in Thesis PDF & Mathematica Notebooks
 The original thesis PDFs, LaTeX sources, and Mathematica `.nb` files are preserved unmodified as historical artifacts; readers should keep these errata in mind:
-- **Fermi energy units & sweep captions ([`thesis/plots.nb`](thesis/plots.nb), [`thesis/feras master's thesis.pdf`](thesis/feras%20master's%20thesis.pdf) Ch. 4):** [`plots.nb`](thesis/plots.nb) labels the x-axis `Fermi Energy (MeV)` (and [`thesis0.pdf`](thesis/thesis0.pdf) writes `MeV`), while the final thesis PDF changed the text to `eV` ($1000\text{–}2000\text{ eV}$); in physical GaAs/AlGaAs devices, Fermi energies are on the order of $\text{meV}$ ($\sim 0.01\text{–}0.25\text{ eV}$). Also `plots.nb` computes `time = 1/60 * timedata` (minutes) while labeling the legend `"Time (hrs)"` (reproduced in Fig. 4.1), and Figs. 4.1–4.2 captions swap $O(10^4)/O(10^3)$ for $O(10^5)/O(10^4)$.
+- **Fermi energy units & sweep captions ([`thesis/plots.nb`](thesis/plots.nb), [`thesis/feras master's thesis.pdf`](thesis/feras%20master's%20thesis.pdf) Ch. 4):** [`plots.nb`](thesis/plots.nb) labels the x-axis `Fermi Energy (MeV)` (and [`thesis0.pdf`](thesis/thesis0.pdf) writes `MeV`), while the final thesis PDF changed the text to `eV` (1000–2000 eV); in physical GaAs/AlGaAs devices, Fermi energies are on the order of meV (~0.01–0.25 eV). Also `plots.nb` computes `time = 1/60 * timedata` (minutes) while labeling the legend `"Time (hrs)"` (reproduced in Fig. 4.1), and Figs. 4.1–4.2 captions swap $O(10^4)/O(10^3)$ for $O(10^5)/O(10^4)$.
 - **2D vs 1D DOS description (Thesis Ch. 3.2, Eqs. 3.5–3.7):** Eq. (3.5) is the 2D-sheet subband integral ($j = 0$, appropriate for 1D confinement), whereas Section 3.2 refers to $j = -1/2$ (1D quantum-wire DOS) and writes $x = E - E_F$ with reversed sign/asymptotics.
 - **Band offset value (Thesis Ch. 3.5 / Appendix 5.2):** Quotes $\Delta E_c = 1.8\text{ eV}$ from the bandgap formula `(1-0.3)*1.4 + 0.3*2.7 = 1.79 eV` rather than the conduction-band offset ($\approx 0.24\text{ eV}$).
 - **Mathematica notebook [`poisson-shrodinger selfconsistently.nb`](poisson-shrodinger%20selfconsistently.nb):** Contains early exploratory cells (1D Poisson, QHO hitting `$RecursionLimit::reclim`, and a linear $V(x)=x$ Airy trial potential with unphysical boundary parameterization and non-iterated integration constants).
-- **Other minor artifacts:** [`thesis/codemanual.tex~`](thesis/codemanual.tex~) leaves sections 1.2–1.4 empty (their content appears in Ch. 5 of [`thesis/feras master's thesis.pdf`](thesis/feras%20master's%20thesis.pdf)); Appendix 5.1 shows `while k < 10:` and `python main.py 0.0` whereas [`fermi.txt`](code/selfcons1D/fermi.txt) logged 25-iteration runs for $1000\text{–}40000$; and `thesis.tex~` uses the University of Toronto `ut-thesis.cls~` template for a University of Chicago thesis.
+- **Other minor artifacts:** [`thesis/codemanual.tex~`](thesis/codemanual.tex~) leaves sections 1.2–1.4 empty (their content appears in Ch. 5 of [`thesis/feras master's thesis.pdf`](thesis/feras%20master's%20thesis.pdf)); Appendix 5.1 shows `while k < 10:` and `python main.py 0.0` whereas [`fermi.txt`](code/selfcons1D/fermi.txt) logged 25-iteration runs for 1000–40000; and `thesis.tex~` uses the University of Toronto `ut-thesis.cls~` template for a University of Chicago thesis.
 
 ---
 
