@@ -1,0 +1,7 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+out.txt
+*.pvd
+*.vtu
+code/**/*~
