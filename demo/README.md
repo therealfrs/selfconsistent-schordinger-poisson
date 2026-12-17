@@ -42,7 +42,7 @@ node --test demo/tests/test_solver1d.mjs
 
 The `demo/` directory is 100% static HTML, CSS, ES Module JavaScript, and JSON—no bundler, Node runtime, or backend server is required in production. Deploy the contents of `demo/` directly to:
 
-- **GitHub Pages** (serve from `/demo` or copy `demo/` to `docs/`)
+- **GitHub Pages** (deployed via `.github/workflows/pages.yml`; set **Settings → Pages → Source: GitHub Actions**)
 - **Cloudflare Pages / Netlify / Vercel** (publish directory: `demo`, build command: none)
 - **Any static file server / S3 bucket**
 
