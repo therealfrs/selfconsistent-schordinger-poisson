@@ -694,17 +694,17 @@ class CachedSchrodingerSolver:
             weight = 0.1 if dim >= 3 else 0.05
             v0 = v0 + weight * float(np.linalg.norm(v0) + 1.0) * det
 
-        if sigma_si < v_min or (dim == 2 and getattr(self, "_sigma_safe", False)):
-            lu = splu(
-                self._asm.to_csr(self._H_int.data - sigma_si * self._M_data).tocsc(),
-                permc_spec="MMD_AT_PLUS_A",
-            )
+        lu = splu(
+            self._asm.to_csr(self._H_int.data - sigma_si * self._M_data).tocsc(),
+            permc_spec="MMD_AT_PLUS_A",
+        )
+        if (dim == 1 or warm) and (
+            sigma_si < v_min or (dim == 2 and getattr(self, "_sigma_safe", False))
+        ):
             if dim >= 3:
                 tol_l = min(self.tol, 1.0e-11)
-            elif warm:
-                tol_l = min(self.tol, 2.0e-9)
             else:
-                tol_l = min(self.tol, 1.0e-9)
+                tol_l = min(self.tol, 2.0e-9) if warm else min(self.tol, 1.0e-9)
             pack = self._thick_restart_si_lanczos(
                 lu.solve,
                 k_solve,
@@ -718,6 +718,12 @@ class CachedSchrodingerSolver:
             if pack is not None:
                 return pack
 
+        opinv = LinearOperator(
+            (self._n_int, self._n_int),
+            matvec=lu.solve,
+            matmat=lu.solve,
+            dtype=float,
+        )
         try:
             evals, evecs = eigsh(
                 self._H_int,
@@ -725,6 +731,7 @@ class CachedSchrodingerSolver:
                 M=self._M_int,
                 sigma=sigma_si,
                 which="LM",
+                OPinv=opinv,
                 v0=v0,
                 tol=0,
             )
@@ -735,6 +742,7 @@ class CachedSchrodingerSolver:
                 M=self._M_int,
                 sigma=sigma_si,
                 which="LM",
+                OPinv=opinv,
                 v0=None,
                 ncv=min(self._n_int, max(3 * k_solve + 1, 30)),
                 maxiter=max(1000, 10 * self._n_int),
