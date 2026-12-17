@@ -1,0 +1,577 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="light dark" />
+  <title>Self-Consistent Schrödinger–Poisson Explorer — 1D/2D/3D Galerkin FEM</title>
+  <meta name="description" content="Interactive 1D live Galerkin FEM Schrödinger–Poisson solver and 2D/3D semiconductor nanostructure explorer based on Feras Aldahlawi's 2014 University of Chicago M.S. thesis." />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='0' fill='%23800000'/%3E%3Cpath d='M5 22 C10 22, 12 10, 16 10 C20 10, 22 22, 27 22' fill='none' stroke='%23ffffff' stroke-width='2.5' stroke-linecap='square'/%3E%3C/svg%3E" />
+  <script>
+    (function () {
+      var params = new URLSearchParams(window.location.search);
+      var isEmbed = params.get('embed') === '1';
+      var urlTheme = params.get('theme');
+      var savedTheme = null;
+      if (!isEmbed) {
+        try { savedTheme = localStorage.getItem('sp-demo-theme'); } catch (e) {}
+      }
+      var theme = (urlTheme === 'dark' || urlTheme === 'light')
+        ? urlTheme
+        : (!isEmbed && (savedTheme === 'dark' || savedTheme === 'light'))
+          ? savedTheme
+          : 'light';
+      document.documentElement.setAttribute('data-theme', theme);
+      if (isEmbed) {
+        document.documentElement.classList.add('is-embed');
+      }
+    })();
+  </script>
+  <link rel="stylesheet" href="./css/styles.css" />
+</head>
+<body>
+  <div class="page">
+    <nav class="breadcrumb" aria-label="Breadcrumb">
+      <a href="https://therealfrs.github.io/">&larr; Feras Aldahlawi</a>
+    </nav>
+
+    <header id="site-header" class="site-header">
+      <div class="header-inner">
+        <div class="header-brand">
+          <h1 class="site-title">Self-Consistent Schrödinger–Poisson Explorer <span class="handle">(1D/2D/3D FEM)</span></h1>
+          <p class="meta-links">
+            1D/2D/3D Galerkin FEM coupled solver<span class="sep">&middot;</span>Feras Aldahlawi<span class="sep">&middot;</span>University of Chicago M.S. Thesis (2014)
+          </p>
+        </div>
+        <div class="header-controls">
+          <nav class="segmented-nav" role="tablist" aria-label="Explorer sections">
+            <button id="nav-view-1d" class="nav-tab is-active" role="tab" aria-selected="true" data-view="1d" type="button">1D Live Solver</button>
+            <button id="nav-view-3d" class="nav-tab" role="tab" aria-selected="false" data-view="3d" type="button">2D &amp; 3D Nanostructures</button>
+            <button id="nav-view-method" class="nav-tab" role="tab" aria-selected="false" data-view="method" type="button">Method &amp; Benchmarks</button>
+          </nav>
+          <div class="header-actions">
+            <button id="btn-theme-toggle" class="icon-btn" type="button" aria-label="Toggle light or dark theme" title="Toggle light/dark theme">
+              <span class="theme-icon" aria-hidden="true">&#9680;</span>
+              <span id="theme-toggle-label">Dark</span>
+            </button>
+            <button id="btn-embed-open" class="icon-btn" type="button" aria-haspopup="dialog" aria-controls="embed-modal">
+              Embed
+            </button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+  <main id="app-main" class="app-main">
+    <!-- ==================== VIEW 1: 1D LIVE SOLVER ==================== -->
+    <section id="view-1d" class="view-section is-active" aria-labelledby="nav-view-1d">
+      <div class="preset-bar">
+        <div class="preset-switcher" role="group" aria-label="Heterostructure presets">
+          <button id="preset-hemt" class="preset-btn is-active" data-preset="hemt" type="button">AlGaAs/GaAs HEMT</button>
+          <button id="preset-well" class="preset-btn" data-preset="well" type="button">Single Quantum Well</button>
+          <button id="preset-double-well" class="preset-btn" data-preset="double-well" type="button">Coupled Double Well</button>
+          <button id="preset-wafer" class="preset-btn" data-preset="wafer" type="button">Thesis Wafer (50 nm)</button>
+        </div>
+        <p id="preset-physics-note" class="physics-note">
+          Modulation-doped GaAs/Al<sub>0.3</sub>Ga<sub>0.7</sub>As heterojunction forming a triangular 2DEG channel.
+        </p>
+      </div>
+
+      <div class="lab-layout">
+        <!-- Left Figure Column -->
+        <div class="figure-column">
+          <div class="figure-card">
+            <div class="figure-toolbar">
+              <div class="figure-legend" aria-label="Plot legend">
+                <span class="legend-item"><span class="swatch swatch-v"></span>V(x)</span>
+                <span class="legend-item"><span class="swatch swatch-ec"></span>&Delta;E<sub>c</sub>(x)</span>
+                <span class="legend-item"><span class="swatch swatch-ef"></span>E<sub>F</sub> (drag)</span>
+                <span class="legend-item"><span class="swatch swatch-psi"></span>|&psi;<sub>k</sub>|&sup2;</span>
+                <span class="legend-item"><span class="swatch swatch-n"></span>n(x)</span>
+                <span class="legend-item"><span class="swatch swatch-nd"></span>N<sub>D</sub>(x)</span>
+                <span class="legend-item" id="legend-phi-item"><span class="swatch swatch-phi"></span>&phi;(x)</span>
+              </div>
+              <div id="crosshair-readout" class="crosshair-readout tabular" aria-live="polite">
+                Hover figure to inspect x, layer, V(x), &phi;(x), n(x)
+              </div>
+            </div>
+
+            <div id="figure-1d-container" class="dual-canvas-stack">
+              <div class="canvas-wrap canvas-wrap-top">
+                <canvas id="canvas-band-1d" aria-label="Conduction band profile V(x), Fermi level, and quantized wavefunctions"></canvas>
+              </div>
+              <div class="canvas-divider"></div>
+              <div class="canvas-wrap canvas-wrap-bottom">
+                <canvas id="canvas-density-1d" aria-label="Electron density n(x), donor doping profile N_D(x), and electrostatic potential phi(x)"></canvas>
+              </div>
+            </div>
+
+            <!-- Self-Consistent Loop Stepper Bar -->
+            <div id="sc-stepper-bar" class="stepper-bar">
+              <div class="stepper-buttons">
+                <button id="btn-sc-play" class="stepper-btn stepper-btn-primary" type="button">Play Convergence</button>
+                <button id="btn-sc-step" class="stepper-btn" type="button">Step</button>
+                <button id="btn-sc-reset" class="stepper-btn" type="button">Reset</button>
+              </div>
+              <div class="stepper-scrubber">
+                <label for="slider-sc-iter" class="sr-only">Iteration scrubber</label>
+                <input id="slider-sc-iter" class="range-input" type="range" min="0" max="0" step="1" value="0" />
+                <span id="sc-iter-label" class="stepper-iter tabular">Iter 0 / 0</span>
+              </div>
+              <div class="stepper-sparkline-wrap" title="Convergence history: log10(ΔV) and log10(rel Δn)">
+                <canvas id="canvas-convergence-sparkline" width="176" height="38" aria-label="Convergence error sparkline"></canvas>
+                <div class="sparkline-legend tabular">
+                  <span class="spark-v">log&Delta;V</span>
+                  <span class="spark-n">log&Delta;n</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Control & Telemetry Rail -->
+        <aside id="rail-1d" class="control-rail" aria-label="Simulation controls and telemetry">
+          <div class="rail-section">
+            <h2 class="rail-heading">Physical Parameters</h2>
+
+            <div class="control-group">
+              <div class="control-header">
+                <label for="slider-fermi">Fermi Level <em>E<sub>F</sub></em></label>
+                <output id="val-fermi" class="control-val tabular" for="slider-fermi">+0.100 eV</output>
+              </div>
+              <input id="slider-fermi" class="range-input" type="range" min="-0.05" max="0.25" step="0.002" value="0.10" />
+            </div>
+
+            <div class="control-group">
+              <div class="control-header">
+                <label for="slider-temp">Temperature <em>T</em></label>
+                <output id="val-temp" class="control-val tabular" for="slider-temp">4 K</output>
+              </div>
+              <input id="slider-temp" class="range-input" type="range" min="4" max="300" step="1" value="4" />
+              <div class="quick-pills" role="group" aria-label="Temperature presets">
+                <button id="btn-temp-4" class="mini-btn is-active" data-temp="4" type="button">4 K</button>
+                <button id="btn-temp-77" class="mini-btn" data-temp="77" type="button">77 K</button>
+                <button id="btn-temp-300" class="mini-btn" data-temp="300" type="button">300 K</button>
+              </div>
+            </div>
+
+            <div class="control-group">
+              <div class="control-header">
+                <label for="slider-doping">Doping Scale <em>N<sub>D</sub></em></label>
+                <output id="val-doping" class="control-val tabular" for="slider-doping">1.00&times;</output>
+              </div>
+              <input id="slider-doping" class="range-input" type="range" min="0" max="2.5" step="0.05" value="1.0" />
+            </div>
+
+            <div class="control-group">
+              <div class="control-header">
+                <label for="slider-bias">Gate Bias <em>V<sub>bias</sub></em></label>
+                <output id="val-bias" class="control-val tabular" for="slider-bias">+0.00 V</output>
+              </div>
+              <input id="slider-bias" class="range-input" type="range" min="-0.30" max="0.30" step="0.01" value="0.0" />
+            </div>
+          </div>
+
+          <div class="rail-section">
+            <h2 class="rail-heading">Solver &amp; Display</h2>
+            <div class="toggle-grid">
+              <label class="toggle-row" for="toggle-sc">
+                <input id="toggle-sc" type="checkbox" checked />
+                <span>Self-Consistent (Hartree)</span>
+              </label>
+              <label class="toggle-row" for="toggle-signed-psi">
+                <input id="toggle-signed-psi" type="checkbox" />
+                <span>Signed &psi;(x)</span>
+              </label>
+              <label class="toggle-row" for="toggle-log-n">
+                <input id="toggle-log-n" type="checkbox" />
+                <span>Log n(x)</span>
+              </label>
+              <label class="toggle-row" for="toggle-show-phi">
+                <input id="toggle-show-phi" type="checkbox" checked />
+                <span>Overlay &phi;(x) axis</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="rail-section">
+            <h2 class="rail-heading">Telemetry</h2>
+            <div class="telemetry-grid tabular">
+              <div class="telemetry-cell">
+                <span class="tele-label">Sheet n<sub>s</sub></span>
+                <span id="stat-ns" class="tele-val">&mdash;</span>
+              </div>
+              <div class="telemetry-cell">
+                <span class="tele-label">Peak n<sub>max</sub></span>
+                <span id="stat-nmax" class="tele-val">&mdash;</span>
+              </div>
+              <div class="telemetry-cell">
+                <span class="tele-label">Ground E<sub>0</sub></span>
+                <span id="stat-e0" class="tele-val">&mdash;</span>
+              </div>
+              <div class="telemetry-cell">
+                <span class="tele-label">&Delta;E<sub>10</sub></span>
+                <span id="stat-de10" class="tele-val">&mdash;</span>
+              </div>
+              <div class="telemetry-cell">
+                <span class="tele-label">Iterations</span>
+                <span id="stat-iters" class="tele-val">&mdash;</span>
+              </div>
+              <div class="telemetry-cell">
+                <span class="tele-label">Solve Time</span>
+                <span id="stat-time" class="tele-val">&mdash;</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="rail-section rail-subbands">
+            <div class="rail-heading-row">
+              <h2 class="rail-heading">Quantized Subbands</h2>
+              <span id="subband-hint" class="rail-hint">Click to isolate</span>
+            </div>
+            <div class="subband-table-wrap">
+              <table id="subband-table" class="subband-table tabular">
+                <thead>
+                  <tr>
+                    <th>k</th>
+                    <th>E<sub>k</sub> (eV)</th>
+                    <th id="subband-col3-head">n<sub>k</sub> (cm<sup>&minus;2</sup>)</th>
+                  </tr>
+                </thead>
+                <tbody id="subband-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 2: 2D & 3D NANOSTRUCTURES ==================== -->
+    <section id="view-3d" class="view-section" aria-labelledby="nav-view-3d" hidden>
+      <div id="datasets-status" class="status-banner" hidden></div>
+
+      <div class="preset-bar">
+        <div class="preset-switcher" role="group" aria-label="2D and 3D nanostructure datasets">
+          <button id="struct-dot" class="preset-btn is-active" data-struct="dot" type="button">3D Quantum Dot (0D)</button>
+          <button id="struct-wire" class="preset-btn" data-struct="wire" type="button">3D Quantum Wire (1D)</button>
+          <button id="struct-slab" class="preset-btn" data-struct="slab" type="button">3D Heterostructure Slab (2DEG)</button>
+          <button id="struct-2d" class="preset-btn" data-struct="2d" type="button">2D Periodic Heterostructure (E<sub>F</sub> Sweep)</button>
+        </div>
+        <p id="struct-meta" class="physics-note tabular">Loading precomputed Python FEM datasets&hellip;</p>
+      </div>
+
+      <!-- 3D Explorer Panel -->
+      <div id="panel-3d" class="explorer-3d-layout">
+        <div class="explorer-3d-main">
+          <div class="figure-card">
+            <div class="viewer-toolbar">
+              <div class="viewer-toolbar-group">
+                <label for="select-3d-field" class="inline-label">Scalar Field</label>
+                <select id="select-3d-field" class="select-input">
+                  <option value="psi2">|&psi;<sub>k</sub>(r)|&sup2; Probability Density</option>
+                  <option value="density">n(r) Electron Density (cm&#8315;&sup3;)</option>
+                  <option value="potential">V(r) Conduction Band (eV)</option>
+                </select>
+              </div>
+              <div class="viewer-toolbar-group">
+                <label class="toggle-inline" for="toggle-3d-well">
+                  <input id="toggle-3d-well" type="checkbox" checked />
+                  <span>Well Box</span>
+                </label>
+                <label class="toggle-inline" for="toggle-3d-slices">
+                  <input id="toggle-3d-slices" type="checkbox" checked />
+                  <span>Slice Planes</span>
+                </label>
+                <button id="btn-3d-orbit" class="stepper-btn" type="button" aria-pressed="false">Auto-Orbit</button>
+                <button id="btn-3d-reset" class="stepper-btn" type="button">Reset View</button>
+              </div>
+            </div>
+
+            <div class="canvas-3d-wrap">
+              <canvas id="canvas-3d-orbit" aria-label="Interactive 3D volumetric orbital and density viewer"></canvas>
+              <div class="viewer-3d-hint">Drag to orbit &middot; Scroll to zoom</div>
+            </div>
+          </div>
+
+          <!-- Tri-Planar Orthogonal Slicer -->
+          <div class="figure-card slicer-card">
+            <div class="slicer-header">
+              <h2 class="rail-heading">Tri-Planar Orthogonal Cross-Sections</h2>
+              <div class="colorbar-wrap">
+                <span id="colorbar-3d-min" class="tabular">0</span>
+                <canvas id="canvas-3d-colorbar" width="140" height="12" aria-label="Scalar field color scale"></canvas>
+                <span id="colorbar-3d-max" class="tabular">1</span>
+              </div>
+            </div>
+            <div class="slicer-grid">
+              <div class="slice-panel">
+                <div class="slice-panel-head">
+                  <span class="slice-title">XY Slice (z-normal)</span>
+                  <span id="val-slice-z" class="slice-coord tabular">z = 0 Å</span>
+                </div>
+                <canvas id="canvas-slice-xy" class="slice-canvas" aria-label="XY cross-section slice"></canvas>
+                <label for="slider-slice-z" class="sr-only">Z slice position</label>
+                <input id="slider-slice-z" class="range-input" type="range" min="0" max="1" step="1" value="0" />
+              </div>
+
+              <div class="slice-panel">
+                <div class="slice-panel-head">
+                  <span class="slice-title">XZ Slice (y-normal)</span>
+                  <span id="val-slice-y" class="slice-coord tabular">y = 0 Å</span>
+                </div>
+                <canvas id="canvas-slice-xz" class="slice-canvas" aria-label="XZ cross-section slice"></canvas>
+                <label for="slider-slice-y" class="sr-only">Y slice position</label>
+                <input id="slider-slice-y" class="range-input" type="range" min="0" max="1" step="1" value="0" />
+              </div>
+
+              <div class="slice-panel">
+                <div class="slice-panel-head">
+                  <span class="slice-title">YZ Slice (x-normal)</span>
+                  <span id="val-slice-x" class="slice-coord tabular">x = 0 Å</span>
+                </div>
+                <canvas id="canvas-slice-yz" class="slice-canvas" aria-label="YZ cross-section slice"></canvas>
+                <label for="slider-slice-x" class="sr-only">X slice position</label>
+                <input id="slider-slice-x" class="range-input" type="range" min="0" max="1" step="1" value="0" />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <aside id="rail-3d" class="control-rail" aria-label="3D eigenstates and geometry summary">
+          <div class="rail-section">
+            <h2 class="rail-heading">Eigenstates &amp; Shell Multiplets</h2>
+            <p class="rail-desc">Select an eigenstate &psi;<sub>k</sub> to inspect its 3D probability cloud and planar slices.</p>
+            <div id="eigenstate-list-3d" class="eigenstate-list" role="listbox" aria-label="3D eigenstates"></div>
+          </div>
+
+          <div class="rail-section">
+            <h2 class="rail-heading">Geometry &amp; Convergence</h2>
+            <dl id="struct-summary-3d" class="summary-dl tabular"></dl>
+          </div>
+        </aside>
+      </div>
+
+      <!-- 2D Periodic Heterostructure Panel -->
+      <div id="panel-2d" class="explorer-2d-layout" hidden>
+        <div class="figure-card">
+          <div class="viewer-toolbar">
+            <div class="viewer-toolbar-group">
+              <span class="inline-label">Fermi Level Sweep</span>
+              <div id="sweep-2d-buttons" class="quick-pills" role="group" aria-label="2D Fermi energy sweep"></div>
+            </div>
+            <div class="viewer-toolbar-group">
+              <label for="select-2d-field" class="inline-label">Field</label>
+              <select id="select-2d-field" class="select-input">
+                <option value="density">n(x,y) Electron Density</option>
+                <option value="potential">V(x,y) Conduction Band</option>
+                <option value="psi2">|&psi;<sub>k</sub>(x,y)|&sup2; Mode</option>
+              </select>
+              <label for="select-2d-mode" class="sr-only">2D Eigenmode index</label>
+              <select id="select-2d-mode" class="select-input" hidden>
+                <option value="0">&psi;₀</option>
+                <option value="1">&psi;₁</option>
+                <option value="2">&psi;₂</option>
+                <option value="3">&psi;₃</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="canvas-2d-grid">
+            <div class="canvas-2d-box">
+              <div class="slice-panel-head">
+                <span class="slice-title">2D (x, y) Cross-Section</span>
+                <span id="readout-2d-hover" class="slice-coord tabular">Hover heatmap to inspect</span>
+              </div>
+              <canvas id="canvas-2d-heatmap" aria-label="2D periodic heterostructure heatmap"></canvas>
+              <div class="slider-2d-row">
+                <label for="slider-2d-yslice" class="inline-label">Profile Cut y:</label>
+                <input id="slider-2d-yslice" class="range-input" type="range" min="0" max="1" step="1" value="0" />
+                <span id="val-2d-yslice" class="control-val tabular">0 Å</span>
+              </div>
+            </div>
+            <div class="canvas-2d-box">
+              <div class="slice-panel-head">
+                <span class="slice-title">Linked 1D x-Profile at Selected y</span>
+                <span id="val-2d-profile-peak" class="slice-coord tabular"></span>
+              </div>
+              <canvas id="canvas-2d-profile" aria-label="1D x-profile along selected y cut"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <aside class="control-rail" aria-label="2D sweep eigenvalues and metrics">
+          <div class="rail-section">
+            <h2 class="rail-heading">2D Sweep Telemetry</h2>
+            <dl id="stats-2d-panel" class="summary-dl tabular"></dl>
+          </div>
+          <div class="rail-section">
+            <h2 class="rail-heading">Lowest Subband Energies</h2>
+            <div id="eigenmodes-2d-list" class="eigenstate-list"></div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 3: METHOD & BENCHMARKS ==================== -->
+    <section id="view-method" class="view-section" aria-labelledby="nav-view-method" hidden>
+      <article class="method-article">
+        <header class="method-header">
+          <h2 class="method-title">Mathematical Formulation &amp; Galerkin FEM Architecture</h2>
+          <p class="method-lead">
+            Coupled quantum confinement and electrostatics solved self-consistently in physical units of electronvolts (eV), volts (V), &aring;ngstr&ouml;ms (&Aring;), and kelvin (K).
+          </p>
+        </header>
+
+        <section class="method-block">
+          <h3>1. Governing Equations</h3>
+          <div class="equations-grid">
+            <div class="equation-card">
+              <div class="eq-label">BenDaniel–Duke Schrödinger Equation</div>
+              <div class="eq-math">
+                &minus;<span class="frac"><span class="frac-num">&hbar;&sup2;</span><span class="frac-den">2</span></span>
+                &nabla; &middot; (&thinsp;<span class="frac"><span class="frac-num">1</span><span class="frac-den">m*(<strong>r</strong>)</span></span> &nabla;&psi;<sub>k</sub>(<strong>r</strong>)&thinsp;) + V(<strong>r</strong>)&psi;<sub>k</sub>(<strong>r</strong>) = E<sub>k</sub>&psi;<sub>k</sub>(<strong>r</strong>)
+              </div>
+              <p class="eq-note">
+                Homogeneous Dirichlet boundaries (&psi;<sub>k</sub> = 0) on x-contacts, periodic boundaries along transverse axes in 2D/3D, and piecewise effective masses m*<sub>GaAs</sub> = 0.063 m<sub>0</sub>, m*<sub>AlGaAs</sub> = 0.0879 m<sub>0</sub>.
+              </p>
+            </div>
+
+            <div class="equation-card">
+              <div class="eq-label">Electrostatic Poisson Equation</div>
+              <div class="eq-math">
+                &nabla; &middot; (&thinsp;&epsilon;<sub>s</sub>(<strong>r</strong>)&nabla;&phi;(<strong>r</strong>)&thinsp;) = &minus;<span class="frac"><span class="frac-num">q</span><span class="frac-den">&epsilon;<sub>0</sub></span></span> [&thinsp;N<sub>D</sub>(<strong>r</strong>) &minus; n(<strong>r</strong>)&thinsp;]
+              </div>
+              <p class="eq-note">
+                Relative permittivity &epsilon;<sub>GaAs</sub> = 13.1, &epsilon;<sub>AlGaAs</sub> = 12.248 (12.048 in the verification well), q/&epsilon;<sub>0</sub> = 180.9513 V&middot;&Aring;, with Dirichlet potential &phi;(0) = 0, &phi;(L<sub>x</sub>) = V<sub>bias</sub>.
+              </p>
+            </div>
+
+            <div class="equation-card">
+              <div class="eq-label">Self-Consistent Conduction Band</div>
+              <div class="eq-math">
+                V(<strong>r</strong>) = &minus;q&phi;(<strong>r</strong>) + &Delta;E<sub>c</sub>(<strong>r</strong>)
+              </div>
+              <p class="eq-note">
+                Hartree electrostatic feedback bends the bare heterostructure band offset &Delta;E<sub>c</sub>(<strong>r</strong>) (&approx; 0.24 eV at Al<sub>0.3</sub>Ga<sub>0.7</sub>As interfaces).
+              </p>
+            </div>
+
+            <div class="equation-card">
+              <div class="eq-label">Fermi–Dirac Occupation &amp; Electron Density</div>
+              <div class="eq-math">
+                <div>n(<strong>r</strong>) = &Sigma;<sub>k</sub> n<sub>k</sub> |&psi;<sub>k</sub>(<strong>r</strong>)|&sup2;</div>
+                <div style="margin-top:4px;">n<sub>k,2DEG</sub> = <span class="frac"><span class="frac-num">m* k<sub>B</sub>T</span><span class="frac-den">&pi;&hbar;&sup2;</span></span> ln(&thinsp;1 + e<sup>(E<sub>F</sub> &minus; E<sub>k</sub>)/k<sub>B</sub>T</sup>&thinsp;)</div>
+              </div>
+              <p class="eq-note">
+                Analytic 2D DOS integration for 1D confinement; &Fscr;<sub>&minus;1/2</sub> Fermi–Dirac integral for 1D quantum wires; 2/(1 + exp((E<sub>k</sub>&minus;E<sub>F</sub>)/k<sub>B</sub>T)) spin-degenerate occupation for 0D quantum dots.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        <section class="method-block">
+          <h3>2. Galerkin P1 FEM &amp; Anderson DIIS Acceleration</h3>
+          <div class="prose-columns">
+            <p>
+              Both operators are discretized in continuous piecewise-linear (P1) Lagrange finite-element spaces aligned to every material interface so discontinuous m*, &epsilon;<sub>s</sub>, &Delta;E<sub>c</sub>, and N<sub>D</sub> vary cleanly element-by-element. In 1D, the browser runs an exact JavaScript translation of the repository’s P1 assembly: exact element potential quadrature, an O(N) Thomas tridiagonal Poisson solve, and a Sturm-bisection + shifted inverse-iteration generalized tridiagonal eigensolver with Modified Gram–Schmidt M-orthogonalization for near-degenerate doublets.
+            </p>
+            <p>
+              Because naive fixed-point Picard iteration oscillates in high-density modulation-doped channels (charge sloshing), the outer Schrödinger–Poisson loop applies Anderson / Pulay DIIS mixing (history depth m = 5, damping &alpha; = 0.12, Tikhonov regularization 10<sup>&minus;6</sup>) on the potential residual until both ||V<sub>new</sub> &minus; V||<sub>&infin;</sub> &lt; tol and ||n<sub>new</sub> &minus; n||<sub>2</sub> / ||n||<sub>2</sub> &lt; tol. In 2D and 3D, periodic transverse boundary DOFs are collapsed before matrix assembly and unpacked onto full Cartesian grids for visualization.
+            </p>
+          </div>
+        </section>
+
+        <section class="method-block">
+          <h3>3. Measured Repository Benchmarks (Python FEM)</h3>
+          <p class="block-caption">Directly timed from <code>demo/scripts/generate_datasets.py</code> using the repo’s NumPy/SciPy Galerkin FEM solvers.</p>
+          <div class="table-scroll">
+            <table id="benchmark-table" class="benchmark-table tabular">
+              <thead>
+                <tr>
+                  <th>Benchmark Case</th>
+                  <th>Dim</th>
+                  <th>DOFs</th>
+                  <th>Iterations</th>
+                  <th>Time (ms)</th>
+                  <th>E<sub>0</sub> (eV)</th>
+                  <th>Peak n (cm<sup>&minus;3</sup>)</th>
+                  <th>&Delta;V<sub>&infin;</sub> (eV)</th>
+                </tr>
+              </thead>
+              <tbody id="benchmark-tbody">
+                <tr><td colspan="8" class="table-empty">Loading benchmarks from <code>./data/datasets.json</code>&hellip;</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="method-block citation-block">
+          <h3>4. Thesis &amp; Literature Citation</h3>
+          <blockquote class="citation-quote">
+            Aldahlawi, Feras (2014). <em>A Two-Dimensional Self-Consistent Solution to Schrödinger–Poisson Equation Using Finite Element Method.</em> Master of Science Thesis, Department of Physics, University of Chicago. Advisor: Prof. Woowon Kang.
+          </blockquote>
+          <p class="citation-refs">
+            Additional references: D. J. BenDaniel &amp; C. B. Duke, <em>Phys. Rev.</em> <strong>152</strong>, 683 (1966) &middot; I.-H. Tan, G. L. Snider, L. D. Chang &amp; E. L. Hu, <em>J. Appl. Phys.</em> <strong>68</strong>, 4071 (1990) &middot; P. Pulay, <em>Chem. Phys. Lett.</em> <strong>73</strong>, 393 (1980).
+          </p>
+        </section>
+      </article>
+    </section>
+  </main>
+
+    <footer class="site-footer">
+      <a href="https://therealfrs.github.io/">&larr; Back to Home</a> &middot; University of Chicago M.S. Thesis (2014)
+    </footer>
+  </div>
+
+  <!-- ==================== EMBED MODAL ==================== -->
+  <div id="embed-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="embed-modal-title" hidden>
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h2 id="embed-modal-title" class="modal-title">Embed Explorer in Your Website</h2>
+        <button id="btn-embed-close" class="icon-btn" type="button" aria-label="Close embed dialog">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-desc">
+          Configure an <code>&lt;iframe&gt;</code> with chrome hidden (<code>embed=1</code>). The embedded figure automatically emits <code>sp-demo-resize</code> height messages to its parent window.
+        </p>
+        <div class="embed-options-grid">
+          <div class="embed-opt">
+            <label for="embed-opt-view">Initial View</label>
+            <select id="embed-opt-view" class="select-input">
+              <option value="1d">1D Live Solver</option>
+              <option value="3d">2D &amp; 3D Nanostructures</option>
+              <option value="method">Method &amp; Benchmarks</option>
+            </select>
+          </div>
+          <div class="embed-opt">
+            <label for="embed-opt-preset">1D Preset</label>
+            <select id="embed-opt-preset" class="select-input">
+              <option value="hemt">AlGaAs/GaAs HEMT</option>
+              <option value="well">Single Quantum Well</option>
+              <option value="double-well">Coupled Double Well</option>
+              <option value="wafer">Thesis Wafer (50 nm)</option>
+            </select>
+          </div>
+          <div class="embed-opt">
+            <label for="embed-opt-theme">Color Theme</label>
+            <select id="embed-opt-theme" class="select-input">
+              <option value="light">Light (Site Default — Paper &amp; Maroon)</option>
+              <option value="dark">Dark (Warm Charcoal)</option>
+            </select>
+          </div>
+        </div>
+
+        <label for="embed-snippet" class="inline-label">HTML Snippet</label>
+        <textarea id="embed-snippet" class="embed-textarea tabular" rows="4" readonly></textarea>
+
+        <div class="modal-footer">
+          <span id="embed-copy-status" class="copy-status" aria-live="polite"></span>
+          <button id="btn-copy-embed" class="stepper-btn stepper-btn-primary" type="button">Copy Snippet</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
