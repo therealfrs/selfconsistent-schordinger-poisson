@@ -41,13 +41,13 @@ plot(f, title="Scaled pressure")
 # Find maximum real deflection
 max_w = w.vector().array().max()
 max_D = A*max_w/(8*pi*sigma*T)
-print "Maximum real deflection is", max_D
+print("Maximum real deflection is", max_D)
 # Verification for "flat" pressure (large sigma)
 if sigma >= 50:
   w_exact = Expression("1 - x[0]*x[0] - x[1]*x[1]")
   w_e = interpolate(w_exact, V)
   dev = numpy.abs(w_e.vector().array() - w.vector().array()).max()
-  print 'sigma=%g: max deviation=%e' % (sigma, dev)
+  print('sigma=%g: max deviation=%e' % (sigma, dev))
 
 interactive()
 

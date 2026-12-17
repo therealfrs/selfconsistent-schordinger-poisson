@@ -98,7 +98,7 @@ def poissonEq(electronDensity, meshArray):
   
   # Compute solution
   u = Function(V)
-  print 'solving Poisson\'s equation...'
+  print('solving Poisson\'s equation...')
   solve(a == L, u, bcs)
   #plot(u,interactive=True, axes=True)
   

@@ -1,7 +1,6 @@
 from dolfin import *
 from meshCreator import *
 from scipy import constants as pc
-from scipy import sqrt
 import numpy as np
 import math
 
@@ -118,7 +117,7 @@ def schrodingerEq(potential, meshArray):
  eigensolver.parameters['tolerance'] = 1.e-15
  
  #solve for eigenvalues
- print 'solving Schrodinger\'s equation...'
+ print('solving Schrodinger\'s equation...')
  eigensolver.solve()
  
  
@@ -143,7 +142,7 @@ def schrodingerEq(potential, meshArray):
  f.interpolate(potential)
  #plot(f, interactive=True)
  #plot eigenfunction and probability density
- print 'eigenvalue: ' + str(r)
+ print('eigenvalue: ' + str(r))
  #plt  = plot(u)
  #interactive()
  
@@ -160,7 +159,7 @@ def schrodingerEq(potential, meshArray):
      rx_list.append(rx) 
      
      #plot eigenfunction
-     print 'eigenvalue: ' + str(r)
+     print('eigenvalue: ' + str(r))
      #plot(u).update(u)
      #interactive()
   

@@ -10,7 +10,7 @@ from output import save_output
 import time
 
 #strat timing
-start = time.clock()
+start = time.perf_counter()
 
 #constnats
 band_offset = 10.0 #MeV
@@ -25,7 +25,7 @@ n = interpolate(Expression("1"), V)
 #Start of Iteration
 k = 0
 while k < 10:
-  print str(k+1) + ' iteration'
+  print(str(k+1) + ' iteration')
   eigenvalues, eigenvectors, u, rx_list = schrodingerEq(potential, meshArray)
   nk = electronOccupationState(eigenvalues)
   new_n = electronDensityFunction(eigenvectors, nk)
@@ -38,10 +38,10 @@ while k < 10:
   new_potential.vector()[:] = np.array([-j + band_offset for j in phi.vector()[:]])
   
 
-  print '\n'
+  print('\n')
 
   #convergence
-  print 'convergence'
+  print('convergence')
   v_error = []
   n_error = []
 
@@ -52,8 +52,8 @@ while k < 10:
   v_error = abs(sum(v_error)/len(v_error))
   n_error = abs(sum(n_error)/len(n_error))
 
-  print 'v_error: ' + str(v_error)
-  print 'n_error: ' + str(n_error) + '\n'
+  print('v_error: ' + str(v_error))
+  print('n_error: ' + str(n_error) + '\n')
 
 
   #update potential, electron density and iteration
@@ -62,18 +62,18 @@ while k < 10:
   k = k+1
   
   if(n_error < 10e-5 and v_error < 10e-5):
-    print 'Convergence occured at k: ' + str(k)
+    print('Convergence occured at k: ' + str(k))
     n_average = sum(new_n)/len(new_n)
-    print 'average electron density = ' + str(n_average)
+    print('average electron density = ' + str(n_average))
     break
   
 #***End of Iteration***
 
 #end timing
-end = time.clock()
+end = time.perf_counter()
 
 #print timing information
-print 'time elapsed: ' + str(end - start) + ' seconds'
+print('time elapsed: ' + str(end - start) + ' seconds')
 
 #create functions for eigenvectors
 #eigenfunctions = []

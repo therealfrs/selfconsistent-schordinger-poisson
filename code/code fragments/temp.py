@@ -42,7 +42,7 @@ eigensolver.solve()
  
 #extract first eigenpair
 r, c, rx, cx = eigensolver.get_eigenpair(0)
-print 'eigenvalue:', r
+print('eigenvalue:', r)
  
 #assign eigenvector to function
 u = Function(V)
@@ -57,7 +57,7 @@ i = 1
 while i < eigensolver.get_number_converged():
     #extract next eigenpair
     r, c, rx, cx = eigensolver.get_eigenpair(i)
-    print 'eigenvalue:', r
+    print('eigenvalue:', r)
  
     #assign eigenvector to function
     u.vector()[:] = rx

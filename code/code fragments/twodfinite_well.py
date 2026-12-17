@@ -23,11 +23,11 @@ from dolfin import *
 
 # Test for PETSc and SLEPc
 if not has_linear_algebra_backend("PETSc"):
-    print "DOLFIN has not been configured with PETSc. Exiting" 
+    print("DOLFIN has not been configured with PETSc. Exiting") 
     exit()
 
 if not has_slepc():
-    print "DOLFIN has not been configured with SLEPc. Exiting"
+    print("DOLFIN has not been configured with SLEPc. Exiting")
     exit()
 
 
@@ -162,7 +162,7 @@ eigensolver.parameters["spectrum"]="smallest magnitude"
 eigensolver.parameters["solver"]="lapack"
 
 # Compute generalized eigenvalue decomposition
-print "Computing eigenvalue decomposition. This may take a while."
+print("Computing eigenvalue decomposition. This may take a while.")
 eigensolver.solve()
 
 
@@ -190,7 +190,7 @@ while r<vbar:
 boundstates = len(E)-1
 
 for k in range(boundstates):
-    print "E[" + str(k) + "]=" + str(E[k])
+    print("E[" + str(k) + "]=" + str(E[k]))
     plot(Psi[k], title="Psi[" + str(k) + "]")
     
 interactive()

@@ -13,7 +13,7 @@ def save_output(eigenvectors, phi, e_density, potential):
   i = 0
   while (i < len(eigenvectors)):
     name = 'eigenvector'+str(i)
-    print eigenvectors[i]
-    print phi
-    print e_density
+    print(eigenvectors[i])
+    print(phi)
+    print(e_density)
     #f.write(eigenvectors[i], name)

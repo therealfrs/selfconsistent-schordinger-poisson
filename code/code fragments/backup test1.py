@@ -9,7 +9,7 @@ from poisson import poissonEq
 import time
 
 #strat timing
-start = time.clock()
+start = time.perf_counter()
 
 #constnats
 band_offset = 2.88391914e-11 #joules
@@ -23,7 +23,7 @@ potential = interpolate(Expression("x[0]*x[0]/100"), V)
 #Start of Iteration
 k = 0
 while k < 3:
-  print str(k) + ' iteration'
+  print(str(k) + ' iteration')
   eigenvalues, eigenvectors, u, rx_list = schrodingerEq(potential, meshArray)
   nk = electronOccupationState(eigenvalues)
   n = electronDensityFunction(eigenvectors, nk)
@@ -35,10 +35,10 @@ while k < 3:
   new_potential = Function(V)
   new_potential.vector()[:] = np.array([-j + band_offset for j in phi.vector()[:]])
 
-  print '\n'
+  print('\n')
 
   #convergence
-  print 'convergence'
+  print('convergence')
   v_error = []
   n_error = []
 
@@ -49,8 +49,8 @@ while k < 3:
   v_error = sum(v_error)/len(v_error)
   n_error = sum(n_error)/len(n_error)
 
-  print 'v_error: ' + str(v_error)
-  print 'n_error: ' + str(n_error) + '\n'
+  print('v_error: ' + str(v_error))
+  print('n_error: ' + str(n_error) + '\n')
 
   #get the new potential V(x) = -q phi(x) + band_offset
   n = new_n
@@ -58,10 +58,10 @@ while k < 3:
 #***End of Iteration***
 
 #end timing
-end = time.clock()
+end = time.perf_counter()
 
 #print timing information
-print 'time elapsed: ' + str(end - start) + ' seconds'
+print('time elapsed: ' + str(end - start) + ' seconds')
 
 #plotting
 v1 = Function(V)
