@@ -1,129 +1,87 @@
-from dolfin import *
-import sys, numpy, math
+"""2D GaAs/AlGaAs heterostructure mesh (periodic in y) and material parameters."""
 
-#**********************************************************
+from __future__ import annotations
 
-#defining the scale of substrates
+import sys
+from pathlib import Path
 
+import numpy as np
+
+_CODE_DIR = Path(__file__).resolve().parent.parent
+if str(_CODE_DIR) not in sys.path:
+    sys.path.insert(0, str(_CODE_DIR))
+
+from fem_backend import CM3_TO_ANGSTROM3, HB2_OVER_2M0, Mesh2D
+
+# Layer thicknesses in Angstroms (Tan et al. 1990 ordering)
 gaas_thickness1 = 150.0
 algaas_thickness1 = 200.0
 algaas_thickness2 = 50.0
 gaas_thickness2 = 500.0
+total_width = gaas_thickness1 + algaas_thickness1 + algaas_thickness2 + gaas_thickness2
 
-total_width = gaas_thickness1 + algaas_thickness1  + algaas_thickness2 + gaas_thickness2
-
-#MESH																																																																								
-nx = 30;  ny = 30
 x0, y0 = 0.0, 0.0
-xf, yf = total_width, total_width
-mesh = RectangleMesh(x0, y0, xf, yf, nx, ny)
+xf, yf_default = total_width, 200.0
 
-#mass of electron in MeV/c^2
-m0 = 0.511 #MeV/c^2
+LAYER_BOUNDS = [
+    (0.0, gaas_thickness1),
+    (gaas_thickness1, gaas_thickness1 + algaas_thickness1),
+    (
+        gaas_thickness1 + algaas_thickness1,
+        gaas_thickness1 + algaas_thickness1 + algaas_thickness2,
+    ),
+    (
+        gaas_thickness1 + algaas_thickness1 + algaas_thickness2,
+        total_width,
+    ),
+]
 
-
-# Define a MeshFunction over two subdomains
-subdomains = MeshFunction('size_t', mesh, 2)
-
-class Omega0(SubDomain):
-    def inside(self, x, on_boundary):
-        return (between(x[0], (x0, gaas_thickness1)))
-
-class Omega1(SubDomain):
-    def inside(self, x, on_boundary):
-         return (between(x[0], (gaas_thickness1, gaas_thickness1 + algaas_thickness1)))
-         
-class Omega2(SubDomain):
-    def inside(self, x, on_boundary):
-         return (between(x[0], (gaas_thickness1 + algaas_thickness1, gaas_thickness1 + algaas_thickness1 + algaas_thickness2)))
-        
-
-class Omega3(SubDomain):
-    def inside(self, x, on_boundary):
-        return (between(x[0], (gaas_thickness1 + algaas_thickness1 + algaas_thickness2, xf)))
-
-# Mark subdomains with numbers 0 and 1
-subdomain0 = Omega0()
-subdomain0.mark(subdomains, 0)
-subdomain1 = Omega1()
-subdomain1.mark(subdomains, 1)
-subdomain2 = Omega2()
-subdomain2.mark(subdomains, 2)
-subdomain3 = Omega3()
-subdomain3.mark(subdomains, 3)
-
-V0 = FunctionSpace(mesh, 'DG', 0)
-#k = Function(V0)
-#nd = Function(V0)
-#m_eff = Function(V0)
-
-#plot(subdomains)
-
-# Loop over all cell numbers, find corresponding
-# subdomain number and fill cell value in k
-#k_values = [0.0, 0.8*0.3, 0.8*0.3, 0.0]  # values of k in the two subdomains
-#nd_values = [1e16, 1e16,0.0, 0.0]  # values of nd in the two subdomains
-#m_eff_values = [0.063*m0, 0.0879*m0, 0.0879*m0, 0.0]
-#for cell_no in range(len(subdomains.array())):
-#    subdomain_no = subdomains.array()[cell_no]
-#    k.vector()[cell_no] = k_values[subdomain_no]
-#    nd.vector()[cell_no] = nd_values[subdomain_no]
-#    m_eff.vector()[cell_no] = m_eff_values[subdomain_no]
-    
-#######################################
-class Step(Expression):
-   def __init__(self, mesh):
-      self.mesh = mesh
-   def eval_cell(self, value, x, ufc_cell):
-      cell = Cell(self.mesh, ufc_cell.index)
-      if (between(cell.midpoint().x(),  (gaas_thickness1, gaas_thickness1 + algaas_thickness1 + algaas_thickness2))):
-        value[0] = 0.0
-      else:
-        value[0] = (1.0-0.3)*1.4 + (.3)*2.7
-      
-P = Step(mesh)
-band_offset = interpolate(P, V0)
-
-plot(band_offset, title='band_offset', axes=True, interactive=True)
-
-#plot(k, title='dielectric', axes=True)
-#plot(m_eff, title='effective mass', axes=True)
-#plot(nd , title='doping', axes = True)
-
-#plot(subdomains, title='subdomains')
-#***************************************************************
-
-# Sub domain for Dirichlet boundary condition
-class DirichletBoundary(SubDomain):
-    def inside(self, x, on_boundary):
-        return bool((x[0] < DOLFIN_EPS or x[0] > (xf - DOLFIN_EPS)) \
-                    )
-
-# Sub domain for Periodic boundary condition
-class PeriodicBoundary(SubDomain):
-
-    # Left boundary is "target domain" G
-    def inside(self, x, on_boundary):
-        return bool(x[1] < DOLFIN_EPS and x[1] > -DOLFIN_EPS)
-
-    # Map right boundary (H) to left boundary (G)
-    def map(self, x, y):
-        y[1] = x[1] - yf -DOLFIN_EPS
-        y[0] = x[0]
+# Material constants per layer: [GaAs1, AlGaAs1 (doped), AlGaAs2 (spacer), GaAs2]
+M_EFF_VALUES = [0.063, 0.0879, 0.0879, 0.063]  # m* / m_e
+EPS_VALUES = [13.1, 12.248, 12.248, 13.1]  # relative permittivity
+ND_VALUES = [1.0e18 * CM3_TO_ANGSTROM3, 1.0e18 * CM3_TO_ANGSTROM3, 0.0, 0.0]  # 1/A^3
+BAND_OFFSET_VALUES = [0.0, 0.24, 0.24, 0.0]  # conduction band offset (eV)
 
 
-def meshFunc(): 
-  # Create mesh and finite element
-  V = FunctionSpace(mesh, "CG", 1, constrained_domain=PeriodicBoundary())
-  
-  # Create Dirichlet boundary condition
-  u0 = Constant(0.0)
-  dbc = DirichletBoundary()
-  bc0 = DirichletBC(V, u0, dbc)
+def band_offset_at_x(x: np.ndarray) -> np.ndarray:
+    """Return conduction band offset Delta E_c (eV) at x-coordinates (A)."""
+    x_arr = np.asarray(x, dtype=float)
+    left_algaas = gaas_thickness1
+    right_algaas = gaas_thickness1 + algaas_thickness1 + algaas_thickness2
+    in_algaas = (x_arr >= left_algaas) & (x_arr < right_algaas)
+    return np.where(in_algaas, 0.24, 0.0)
 
-  # Collect boundary conditions
-  bcs = [bc0]
-  
-  #return functionspace and boundary conditions
-  return [V0, bcs, 0.0, 0.0, 0.0, mesh, band_offset, V]
-  
+
+def meshFunc(
+    nx: int = 60, ny: int = 10, yf: float = yf_default, periodic_y: bool = True
+) -> dict:
+    """Create 2D heterostructure mesh, subdomain tags, and material arrays."""
+    mesh = Mesh2D(
+        nx=nx,
+        ny=ny,
+        x0=x0,
+        xf=xf,
+        y0=y0,
+        yf=yf,
+        periodic_y=periodic_y,
+    )
+    mesh.mark_subdomains(LAYER_BOUNDS)
+
+    m_eff_cell = mesh.cell_values_from_subdomains(M_EFF_VALUES)
+    hb2m_cell = HB2_OVER_2M0 / m_eff_cell
+    eps_cell = mesh.cell_values_from_subdomains(EPS_VALUES)
+    nd_cell = mesh.cell_values_from_subdomains(ND_VALUES)
+    band_offset_cell = mesh.cell_values_from_subdomains(BAND_OFFSET_VALUES)
+    band_offset_dof = band_offset_at_x(mesh.dof_coords[:, 0])
+
+    return {
+        "mesh": mesh,
+        "layer_bounds": LAYER_BOUNDS,
+        "subdomains": mesh.subdomains,
+        "m_eff_cell": m_eff_cell,
+        "hb2m_cell": hb2m_cell,
+        "eps_cell": eps_cell,
+        "nd_cell": nd_cell,
+        "band_offset_cell": band_offset_cell,
+        "band_offset": band_offset_dof,
+    }
