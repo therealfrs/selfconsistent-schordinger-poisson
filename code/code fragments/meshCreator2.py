@@ -1,152 +1,87 @@
-from dolfin import *
-import sys, numpy, math
+"""1D symmetric GaAs/AlGaAs quantum-well mesh and material setup for verification.
 
-#**********************************************************
-nx = 2*250 + 80;
-mesh = UnitIntervalMesh(nx)
+Defines a 3-layer symmetric quantum well on [0, 580] Angstroms:
+    Al_0.3 Ga_0.7 As (250 A) | GaAs well (80 A) | Al_0.3 Ga_0.7 As (250 A)
 
-#defining the scale of substrates
-total_width = nx
-gaas_thickness1 = 250/total_width
-algaas_thickness1 = (gaas_thickness1+80)/total_width
-gaas_thickness2 = (gaas_thickness1 + algaas_thickness1)/total_width
+Note: The legacy draft used AlGaAs effective mass 0.092*m0 in one place and
+0.0879*m0 in schrodinger.py; here we use 0.0879*m0 (consistent with
+code/selfcons1D and code/selfcons2D, where 0.063 + 0.083*0.3 = 0.0879).
+"""
 
-#mass of electron in MeV/c^2
-m0 = 0.511 #MeV/c^2
+from __future__ import annotations
 
+import sys
+from pathlib import Path
 
-# Define a MeshFunction over two subdomains
-subdomains = MeshFunction('size_t', mesh, 1)
+import numpy as np
 
-class Omega0(SubDomain):
-    def inside(self, x, on_boundary):
-        return True if x[0] <= gaas_thickness1 else False
+_CODE_DIR = Path(__file__).resolve().parent.parent
+if str(_CODE_DIR) not in sys.path:
+    sys.path.insert(0, str(_CODE_DIR))
 
-class Omega1(SubDomain):
-    def inside(self, x, on_boundary):
-        return True if (x[0] >= gaas_thickness1 and x[0] <= algaas_thickness1) else False
-        
-class Omega2(SubDomain):
-    def inside(self, x, on_boundary):
-        return True if (x[0] >= algaas_thickness1 and x[0] <= gaas_thickness2) else False
+from fem_backend import CM3_TO_ANGSTROM3, HB2_OVER_2M0, Mesh1D
 
-# note: it is essential to use <= and >= in the comparisons
+# Layer thicknesses in Angstroms
+dbar = 250.0  # AlGaAs barrier thickness (A)
+dwell = 80.0  # GaAs quantum-well width (A)
+dtot = 2.0 * dbar + dwell  # Total structure width = 580.0 A
 
-# Mark subdomains with numbers 0 and 1
-subdomain0 = Omega0()
-subdomain0.mark(subdomains, 0)
-subdomain1 = Omega1()
-subdomain1.mark(subdomains, 1)
-subdomain2 = Omega2()
-subdomain2.mark(subdomains, 2)
+x0 = 0.0
+xf = dtot
 
-V0 = FunctionSpace(mesh, 'CG', 3)
-k = Function(V0)
-nd = Function(V0)
-m_eff = Function(V0)
+LAYER_BOUNDS = [
+    (0.0, dbar),
+    (dbar, dbar + dwell),
+    (dbar + dwell, dtot),
+]
+
+# Material constants per layer: [AlGaAs barrier, GaAs well, AlGaAs barrier]
+M_EFF_VALUES = [0.0879, 0.063, 0.0879]  # m* / m_e
+EPS_VALUES = [12.9 - 2.84 * 0.3, 12.9, 12.9 - 2.84 * 0.3]  # [12.048, 12.9, 12.048]
+BAND_OFFSET_VALUE = 0.23  # conduction band offset Delta E_c (eV)
+BAND_OFFSET_VALUES = [BAND_OFFSET_VALUE, 0.0, BAND_OFFSET_VALUE]
 
 
-# Loop over all cell numbers, find corresponding
-# subdomain number and fill cell value in k
-k_values = [12.9, (12.9-2.84*0.3), 12.9]  # values of k in the two subdomains
-nd_values = [180.0, 0.0, 0.0]  # values of nd in the two subdomains
-m_eff_values = [0.063*m0, 0.092*m0, 0.063*m0]
-
-for cell_no in range(len(subdomains.array())):
-    subdomain_no = subdomains.array()[cell_no]
-    k.vector()[cell_no] = k_values[subdomain_no]
-    nd.vector()[cell_no] = nd_values[subdomain_no]
-    m_eff.vector()[cell_no] = m_eff_values[subdomain_no]
-    
-    
-m_eff.vector()[:800] = m_eff_values[0]
-m_eff.vector()[800:] = m_eff_values[1]
-
-nd.vector()[:800] = nd_values[0]
-nd.vector()[800:] = nd_values[1]
-
-k.vector()[:800] = k_values[0]
-k.vector()[800:] = k_values[1]
+def band_offset_at_x(x: np.ndarray) -> np.ndarray:
+    """Return conduction band offset Delta E_c (eV) at coordinates x (A)."""
+    x_arr = np.asarray(x, dtype=float)
+    in_well = (x_arr >= dbar) & (x_arr <= dbar + dwell)
+    return np.where(in_well, 0.0, BAND_OFFSET_VALUE)
 
 
-plot(m_eff, title='m_eff', interactive=True)
-plot(k, title='e_s', interactive=True)
-plot(nd, title='nd', interactive=True)
-#***************************************************************
+def meshFunc(
+    nx: int = 290,
+    degree: int = 2,
+    nd_barrier: float = 1.0e18 * CM3_TO_ANGSTROM3,
+) -> dict:
+    """Create 1D symmetric quantum-well mesh, subdomain tags, and material arrays.
 
-#NEW!!!!!!!!!!!
-# Thickness of the well (in Angstroms)
-dwell = 80
- 
-# Thickness of the barriers 
-dbar = 250
+    With nx=290 on [0, 580] A, cell width is 2.0 A so the well interfaces
+    at x=250 A and x=330 A align exactly with mesh vertices.
+    """
+    mesh = Mesh1D(nx=nx, x0=x0, xf=xf, degree=degree)
+    mesh.mark_subdomains(LAYER_BOUNDS)
 
-# Total thickess of structure
-dtot = 2*dbar + dwell
-# Boundaries
-class BoundaryPoint(SubDomain):
-    def __init__(self,bpt):
-        SubDomain.__init__(self)
-        self.bpt = bpt
-    def inside(self,x,on_boundary):
-        return near(x[0],self.bpt)
-# Layers are an interval SubDomain 
-class Layer(SubDomain):
-    def __init__(self,ends):
-        SubDomain.__init__(self)
-        self.ends = ends
-       
-    def inside(self,x,on_boundary):
-        return between(x[0],self.ends)
-        
-# Initialize list of subdomain instances
-layers = []
-layers.append(Layer((0,dbar)))
-layers.append(Layer((dbar,dbar+dwell)))
-layers.append(Layer((dbar+dwell,dtot)))
+    m_eff_cell = mesh.cell_values_from_subdomains(M_EFF_VALUES)
+    hb2m_cell = HB2_OVER_2M0 / m_eff_cell
+    eps_cell = mesh.cell_values_from_subdomains(EPS_VALUES)
+    nd_values = [float(nd_barrier), 0.0, float(nd_barrier)]
+    nd_cell = mesh.cell_values_from_subdomains(nd_values)
+    band_offset_cell = mesh.cell_values_from_subdomains(BAND_OFFSET_VALUES)
+    band_offset_dof = band_offset_at_x(mesh.dof_coords)
 
-# Initialize boundary instances
-left = BoundaryPoint(0)
-right = BoundaryPoint(dtot)
-
-#END NEW!!!
-
-# Sub domain for Dirichlet boundary condition
-class DirichletBoundary(SubDomain):
-    def inside(self, x, on_boundary):
-        return bool((x[0] < DOLFIN_EPS or x[0] > (1.0 - DOLFIN_EPS)) \
-                    )
-
-# Sub domain for Periodic boundary condition
-class PeriodicBoundary(SubDomain):
-
-    # Left boundary is "target domain" G
-    def inside(self, x, on_boundary):
-        return bool(x[0] < DOLFIN_EPS and x[0] > -DOLFIN_EPS)
-
-    # Map right boundary (H) to left boundary (G)
-    def map(self, x, y):
-        y[0] = x[0] - 1.0
-
-
-def meshFunc(): 
-  boundaries = FacetFunction("size_t",mesh)
-  left.mark(boundaries,0)
-  right.mark(boundaries,1)
-  V = FunctionSpace(mesh,"CG",3)
-  bcs1 = [DirichletBC(V,0.0,left),DirichletBC(V,0.0,right)]
-
-  # Create mesh and finite element
-  #V = FunctionSpace(mesh, "Lagrange", 1, constrained_domain=PeriodicBoundary())
-  
-  # Create Dirichlet boundary condition
-  u0 = Constant(0.0)
-  dbc = DirichletBoundary()
-  bc0 = DirichletBC(V, u0, dbc)
-
-  # Collect boundary conditions
-  bcs = [bc0]
-  
-  #return functionspace and boundary conditions
-  return [V, bcs1, k, nd, m_eff]
-  
+    return {
+        "mesh": mesh,
+        "layer_bounds": LAYER_BOUNDS,
+        "subdomains": mesh.subdomains,
+        "m_eff_cell": m_eff_cell,
+        "hb2m_cell": hb2m_cell,
+        "eps_cell": eps_cell,
+        "nd_cell": nd_cell,
+        "band_offset_cell": band_offset_cell,
+        "band_offset": band_offset_dof,
+        "dbar": dbar,
+        "dwell": dwell,
+        "dtot": dtot,
+        "bcs_endpoints": (x0, xf),
+    }

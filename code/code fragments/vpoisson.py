@@ -1,43 +1,40 @@
-from dolfin import *
-from meshCreator2 import *
+"""1D variable-permittivity Poisson equation solver for verification."""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
 import numpy as np
-from scipy import constants as pc
+from scipy.sparse.linalg import spsolve
 
-#constants
-e_0 = 8.85418782e-12 #vacuum permitivity
+_CODE_DIR = Path(__file__).resolve().parent.parent
+if str(_CODE_DIR) not in sys.path:
+    sys.path.insert(0, str(_CODE_DIR))
 
-def poissonEq(electronDensity, meshArray):
-  #Define Function space
-  V = meshArray[0]
-  
-  #boundary conditions
-  bcs = meshArray[1]
-  
-  #dielectric constant
-  e_s =meshArray[2]
-  
-  #dopant
-  nd = meshArray[3]
-  
-  
-  # Define boundary condition
-  #u0 = Constant('0') 
-  #bc = DirichletBC(V, u0, boundary)
-  # Define variational problem
-  u = TrialFunction(V)
-  v = TestFunction(V)
-  n = Function(V)
-  
-  #computing the source term -q/epsilon0 (Nd(x) - n(x))
-  n.vector()[:] = np.array([i for i in electronDensity])
-  
-  a = e_s * inner(grad(u), grad(v))*dx
-  L = (n)*v*dx
+from fem_backend import Q_OVER_EPS0, solve_poisson_1d
 
-  # Compute solution
-  u = Function(V)
-  print 'solving Poisson\'s equation...'
-  solve(a == L, u, bcs)
-  #plot(u,interactive=True, axes=True)
-  
-  return u
+
+def poissonEq(
+    electronDensity: np.ndarray,
+    meshArray: dict,
+    phi_left: float = 0.0,
+    phi_right: float = 0.0,
+) -> np.ndarray:
+    """Solve -d/dx(eps_rel dphi/dx) = (q / eps0) * (N_D - n) with Dirichlet BCs."""
+    mesh = meshArray["mesh"]
+    eps_cell = meshArray["eps_cell"]
+    nd_cell = meshArray["nd_cell"]
+
+    n_dof = np.asarray(electronDensity, dtype=float)
+    nd_dof = spsolve(mesh.assemble_mass().tocsc(), mesh.assemble_load(nd_cell))
+    rhs = nd_dof - n_dof
+
+    return solve_poisson_1d(
+        mesh=mesh,
+        eps_rel=eps_cell,
+        rhs=rhs,
+        phi_left=phi_left,
+        phi_right=phi_right,
+        prefactor=Q_OVER_EPS0,
+    )
