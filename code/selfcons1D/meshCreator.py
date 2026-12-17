@@ -52,9 +52,9 @@ def band_offset_at_x(x: np.ndarray) -> np.ndarray:
     return np.where(in_algaas, 0.24, 0.0)
 
 
-def meshFunc(nx: int = 180, degree: int = 2) -> dict:
+def meshFunc(nx: int = 180, degree: int = 2, xs: np.ndarray | None = None) -> dict:
     """Create 1D heterostructure mesh, subdomain tags, and material arrays."""
-    mesh = Mesh1D(nx=nx, x0=x0, xf=xf, degree=degree)
+    mesh = Mesh1D(nx=nx, x0=x0, xf=xf, degree=degree, xs=xs)
     mesh.mark_subdomains(LAYER_BOUNDS)
 
     m_eff_cell = mesh.cell_values_from_subdomains(M_EFF_VALUES)

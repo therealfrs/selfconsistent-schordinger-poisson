@@ -29,6 +29,25 @@ else:
     from schrodinger import schrodingerEq
 
 
+def _resolve_solver_methods(solver: str) -> tuple[str, str]:
+    key = solver.lower()
+    if key == "auto":
+        return "auto", "auto"
+    if key == "banded":
+        return "banded", "banded"
+    if key == "direct":
+        return "direct", "shift_invert"
+    if key == "mg_pcg":
+        return "mg_pcg", "auto"
+    if key == "shift_invert":
+        return "auto", "shift_invert"
+    if key == "lobpcg":
+        return "auto", "lobpcg"
+    if key == "dense":
+        return "auto", "dense"
+    raise ValueError(f"Unsupported solver {solver!r}")
+
+
 def run_simulation(
     fermi_energy: float = 0.1,
     temperature: float = 4.0,
@@ -38,10 +57,12 @@ def run_simulation(
     nx: int = 180,
     degree: int = 2,
     verbose: bool = True,
+    solver: str = "auto",
 ) -> dict:
     """Run the 1D self-consistent Schrödinger-Poisson loop and return results."""
     start = time.perf_counter()
 
+    poisson_method, schrodinger_method = _resolve_solver_methods(solver)
     mesh_array = meshFunc(nx=nx, degree=degree)
     mesh = mesh_array["mesh"]
     band_offset = mesh_array["band_offset"]
@@ -63,13 +84,17 @@ def run_simulation(
     for k in range(max_iter):
         iterations = k + 1
         eigenvalues, eigenvectors = schrodingerEq(
-            potential, mesh_array, fermi_energy, temperature=temperature
+            potential,
+            mesh_array,
+            fermi_energy,
+            temperature=temperature,
+            method=schrodinger_method,
         )
         nk = electronOccupationState(
             eigenvalues, fermi_energy, temperature=temperature
         )
         new_n = electronDensityFunction(eigenvectors, nk)
-        phi = poissonEq(new_n, mesh_array)
+        phi = poissonEq(new_n, mesh_array, method=poisson_method)
 
         # V(x) = -phi(x) + Delta E_c(x) in eV (since q = 1 e in eV/V units)
         new_potential = -phi + band_offset
@@ -191,6 +216,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--alpha", type=float, default=0.1, help="Mixing damping factor"
     )
+    parser.add_argument("--nx", type=int, default=180, help="Number of 1D elements")
+    parser.add_argument(
+        "--degree", type=int, default=2, choices=(1, 2), help="Lagrange polynomial degree"
+    )
+    parser.add_argument(
+        "--solver",
+        type=str,
+        default="auto",
+        choices=("auto", "banded", "direct", "mg_pcg", "shift_invert", "lobpcg"),
+        help="Linear/eigenvalue solver backend",
+    )
     parser.add_argument(
         "--out", type=str, default=None, help="Output file path for n(x)"
     )
@@ -207,6 +243,9 @@ def main(argv: list[str] | None = None) -> int:
         max_iter=args.max_iter,
         tol=args.tol,
         alpha=args.alpha,
+        nx=args.nx,
+        degree=args.degree,
+        solver=args.solver,
     )
 
     print(

@@ -83,7 +83,26 @@ def exact_bendaniel_duke_eigenvalues(
     return np.sort(np.array(_scan_roots(even_res) + _scan_roots(odd_res), dtype=float))
 
 
-def verify_bendaniel_duke(mesh_array: dict) -> dict:
+def _resolve_solver_methods(solver: str) -> tuple[str, str]:
+    key = solver.lower()
+    if key == "auto":
+        return "auto", "auto"
+    if key == "banded":
+        return "banded", "banded"
+    if key == "direct":
+        return "direct", "shift_invert"
+    if key == "mg_pcg":
+        return "mg_pcg", "auto"
+    if key == "shift_invert":
+        return "auto", "shift_invert"
+    if key == "lobpcg":
+        return "auto", "lobpcg"
+    if key == "dense":
+        return "auto", "dense"
+    raise ValueError(f"Unsupported solver {solver!r}")
+
+
+def verify_bendaniel_duke(mesh_array: dict, method: str = "auto") -> dict:
     """Verify FEM Schrödinger eigenvalues at V_Hartree=0 against exact BenDaniel-Duke roots."""
     exact = exact_bendaniel_duke_eigenvalues(
         well_width=mesh_array["dwell"],
@@ -92,7 +111,10 @@ def verify_bendaniel_duke(mesh_array: dict) -> dict:
         m_barrier=M_EFF_VALUES[0],
     )
     fem_evals, _ = schrodingerEq(
-        mesh_array["band_offset_cell"], mesh_array, n_eigs=max(len(exact), 4)
+        mesh_array["band_offset_cell"],
+        mesh_array,
+        n_eigs=max(len(exact), 4),
+        method=method,
     )
     fem_bound = fem_evals[: len(exact)]
     errors = np.abs(fem_bound - exact)
@@ -114,17 +136,19 @@ def run_verification(
     degree: int = 2,
     nd_barrier_cm3: float = 1.0e18,
     verbose: bool = True,
+    solver: str = "auto",
 ) -> dict:
     """Run analytical BenDaniel-Duke check and 1D self-consistent verification."""
     start = time.perf_counter()
 
+    poisson_method, schrodinger_method = _resolve_solver_methods(solver)
     mesh_array = meshFunc(
         nx=nx, degree=degree, nd_barrier=nd_barrier_cm3 * CM3_TO_ANGSTROM3
     )
     mesh = mesh_array["mesh"]
     band_offset = mesh_array["band_offset"]
 
-    analytical = verify_bendaniel_duke(mesh_array)
+    analytical = verify_bendaniel_duke(mesh_array, method=schrodinger_method)
     if verbose:
         print(
             "BenDaniel-Duke analytical check (V_Hartree=0): "
@@ -149,13 +173,17 @@ def run_verification(
     for k in range(max_iter):
         iterations = k + 1
         eigenvalues, eigenvectors = schrodingerEq(
-            potential, mesh_array, fermi_energy, temperature=temperature
+            potential,
+            mesh_array,
+            fermi_energy,
+            temperature=temperature,
+            method=schrodinger_method,
         )
         nk = electronOccupationState(
             eigenvalues, fermi_energy, temperature=temperature
         )
         new_n = electronDensityFunction(eigenvectors, nk)
-        phi = poissonEq(new_n, mesh_array)
+        phi = poissonEq(new_n, mesh_array, method=poisson_method)
 
         new_potential = -phi + band_offset
         v_error = linf_error(new_potential, potential)
@@ -261,6 +289,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--alpha", type=float, default=0.1, help="Mixing damping factor"
     )
+    parser.add_argument("--nx", type=int, default=290, help="Number of 1D elements")
+    parser.add_argument(
+        "--degree", type=int, default=2, choices=(1, 2), help="Lagrange polynomial degree"
+    )
+    parser.add_argument(
+        "--solver",
+        type=str,
+        default="auto",
+        choices=("auto", "banded", "direct", "mg_pcg", "shift_invert", "lobpcg"),
+        help="Linear/eigenvalue solver backend",
+    )
     parser.add_argument("--plot", action="store_true", help="Display matplotlib plots")
     parser.add_argument(
         "--save-plot", type=str, default=None, help="Save matplotlib summary plot"
@@ -273,6 +312,9 @@ def main(argv: list[str] | None = None) -> int:
         max_iter=args.max_iter,
         tol=args.tol,
         alpha=args.alpha,
+        nx=args.nx,
+        degree=args.degree,
+        solver=args.solver,
     )
 
     print(

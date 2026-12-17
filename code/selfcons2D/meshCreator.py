@@ -53,7 +53,12 @@ def band_offset_at_x(x: np.ndarray) -> np.ndarray:
 
 
 def meshFunc(
-    nx: int = 60, ny: int = 10, yf: float = yf_default, periodic_y: bool = True
+    nx: int = 60,
+    ny: int = 10,
+    yf: float = yf_default,
+    periodic_y: bool = True,
+    xs: np.ndarray | None = None,
+    ys: np.ndarray | None = None,
 ) -> dict:
     """Create 2D heterostructure mesh, subdomain tags, and material arrays."""
     mesh = Mesh2D(
@@ -64,6 +69,8 @@ def meshFunc(
         y0=y0,
         yf=yf,
         periodic_y=periodic_y,
+        xs=xs,
+        ys=ys,
     )
     mesh.mark_subdomains(LAYER_BOUNDS)
 
